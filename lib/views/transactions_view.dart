@@ -184,14 +184,10 @@ class _TransactionsViewState extends State<TransactionsView> {
         ),
         const SizedBox(height: 18),
 
-        AnimatedSize(
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOutCubic,
-          alignment: Alignment.topCenter,
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 220),
-            switchInCurve: Curves.easeOutCubic,
-            child: sortedDates.isEmpty
+        AnimatedSwitcher(
+          duration: const Duration(milliseconds: 160),
+          switchInCurve: Curves.easeOutCubic,
+          child: sortedDates.isEmpty
                 ? Container(
                     key: const ValueKey('tx_empty'),
                     padding: const EdgeInsets.all(28),
@@ -277,7 +273,6 @@ class _TransactionsViewState extends State<TransactionsView> {
                                         transaction: tx,
                                         subtitle:
                                             '$walletLabel • ${tx.category}',
-                                        hideBalance: finance.hideBalance,
                                         onTap: () => showTransactionDetailSheet(
                                           context: context,
                                           transaction: tx,
@@ -300,7 +295,6 @@ class _TransactionsViewState extends State<TransactionsView> {
                       );
                     }).toList(),
                   ),
-          ),
         ),
       ],
     );

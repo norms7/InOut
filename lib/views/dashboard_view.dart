@@ -112,7 +112,7 @@ class _DashboardViewState extends State<DashboardView> {
         ),
 
         AnimatedSize(
-          duration: const Duration(milliseconds: 220),
+          duration: const Duration(milliseconds: 180),
           curve: Curves.easeOutCubic,
           alignment: Alignment.topCenter,
           child: _showNotificationBanner
@@ -369,18 +369,8 @@ class _DashboardViewState extends State<DashboardView> {
             separatorBuilder: (_, __) => const SizedBox(width: 12),
             itemBuilder: (context, index) {
               final wallet = finance.wallets[index];
-              return TweenAnimationBuilder<double>(
+              return RepaintBoundary(
                 key: ValueKey('dash_wallet_${wallet.id}'),
-                tween: Tween(begin: 0, end: 1),
-                duration: Duration(milliseconds: 240 + (index * 50).clamp(0, 200)),
-                curve: Curves.easeOutCubic,
-                builder: (context, value, child) => Opacity(
-                  opacity: value,
-                  child: Transform.translate(
-                    offset: Offset(12 * (1 - value), 0),
-                    child: child,
-                  ),
-                ),
                 child: WalletCard(
                   wallet: wallet,
                   variant: WalletCardVariant.compact,
@@ -423,45 +413,39 @@ class _DashboardViewState extends State<DashboardView> {
           ],
         ),
         const SizedBox(height: 8),
-        AnimatedSize(
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOutCubic,
-          alignment: Alignment.topCenter,
-          child: Material(
-            color: AppColors.surface,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-              side: BorderSide(color: AppColors.outlineVariant),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: Column(
-              children: List.generate(recentTransactions.length, (idx) {
-                final tx = recentTransactions[idx];
-                final wallet = finance.wallets
-                    .cast<WalletModel?>()
-                    .firstWhere((w) => w?.id == tx.walletId, orElse: () => null);
-                return Column(
-                  key: ValueKey(tx.id),
-                  children: [
-                    TransactionRow(
+        Material(
+          color: AppColors.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(color: AppColors.outlineVariant),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            children: List.generate(recentTransactions.length, (idx) {
+              final tx = recentTransactions[idx];
+              final wallet = finance.wallets
+                  .cast<WalletModel?>()
+                  .firstWhere((w) => w?.id == tx.walletId, orElse: () => null);
+              return Column(
+                key: ValueKey(tx.id),
+                children: [
+                  TransactionRow(
+                    transaction: tx,
+                    subtitle:
+                        '${wallet?.shortName ?? tx.walletId} • ${Formatters.shortDate(tx.date)}',
+                    onTap: () => showTransactionDetailSheet(
+                      context: context,
                       transaction: tx,
-                      subtitle:
-                          '${wallet?.shortName ?? tx.walletId} • ${Formatters.shortDate(tx.date)}',
-                      hideBalance: finance.hideBalance,
-                      onTap: () => showTransactionDetailSheet(
-                        context: context,
-                        transaction: tx,
-                        walletName: wallet?.shortName ?? tx.walletId,
-                        onDelete: () => finance.deleteTransaction(tx.id),
-                      ),
+                      walletName: wallet?.shortName ?? tx.walletId,
                       onDelete: () => finance.deleteTransaction(tx.id),
                     ),
-                    if (idx < recentTransactions.length - 1)
-                      const Divider(height: 1),
-                  ],
-                );
-              }),
-            ),
+                    onDelete: () => finance.deleteTransaction(tx.id),
+                  ),
+                  if (idx < recentTransactions.length - 1)
+                    const Divider(height: 1),
+                ],
+              );
+            }),
           ),
         ),
       ],

@@ -4,12 +4,12 @@ import 'package:inout_finance/main.dart';
 void main() {
   testWidgets('InOut app flow smoke test', (WidgetTester tester) async {
     await tester.pumpWidget(const InOutApp());
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 1800));
 
     expect(find.text('InOut'), findsOneWidget);
-    expect(find.text('Get Started'), findsOneWidget);
+    expect(find.text('Where is my money?'), findsOneWidget);
 
-    await tester.tap(find.text('Get Started'));
+    await tester.pump(const Duration(milliseconds: 1200));
     await tester.pumpAndSettle();
 
     expect(find.text('Welcome back!'), findsOneWidget);

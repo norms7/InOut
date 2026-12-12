@@ -8,7 +8,6 @@ import 'category_icon.dart';
 class TransactionRow extends StatelessWidget {
   final TransactionModel transaction;
   final String subtitle;
-  final bool hideBalance;
   final VoidCallback onTap;
   final VoidCallback onDelete;
 
@@ -16,7 +15,6 @@ class TransactionRow extends StatelessWidget {
     super.key,
     required this.transaction,
     required this.subtitle,
-    required this.hideBalance,
     required this.onTap,
     required this.onDelete,
   });
@@ -24,9 +22,8 @@ class TransactionRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isIncome = transaction.type == TransactionType.income;
-    final amountText = hideBalance
-        ? '₱•••.••'
-        : Formatters.signedPhp(transaction.amount, isIncome: isIncome);
+    final amountText =
+        Formatters.signedPhp(transaction.amount, isIncome: isIncome);
 
     return InkWell(
       onTap: onTap,

@@ -195,7 +195,7 @@ class _BudgetViewState extends State<BudgetView> {
                     begin: 0,
                     end: (usagePct / 100).clamp(0.0, 1.0),
                   ),
-                  duration: const Duration(milliseconds: 520),
+                  duration: const Duration(milliseconds: 280),
                   curve: Curves.easeOutCubic,
                   builder: (context, value, _) => LinearProgressIndicator(
                     value: value,
@@ -275,7 +275,7 @@ class _BudgetViewState extends State<BudgetView> {
         const SizedBox(height: 12),
 
         AnimatedSize(
-          duration: const Duration(milliseconds: 240),
+          duration: const Duration(milliseconds: 180),
           curve: Curves.easeOutCubic,
           alignment: Alignment.topCenter,
           child: _addingCategory
@@ -520,7 +520,7 @@ class _BudgetViewState extends State<BudgetView> {
                           begin: 0,
                           end: (pct / 100).clamp(0.0, 1.0),
                         ),
-                        duration: const Duration(milliseconds: 480),
+                        duration: const Duration(milliseconds: 280),
                         curve: Curves.easeOutCubic,
                         builder: (context, value, _) => LinearProgressIndicator(
                           value: value,

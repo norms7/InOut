@@ -63,14 +63,7 @@ class WalletDetailsView extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 20),
-        TweenAnimationBuilder<double>(
-          tween: Tween(begin: 0, end: 1),
-          duration: const Duration(milliseconds: 280),
-          curve: Curves.easeOutCubic,
-          builder: (context, value, child) => Opacity(
-            opacity: value,
-            child: Transform.scale(scale: 0.97 + 0.03 * value, child: child),
-          ),
+        RepaintBoundary(
           child: WalletCard(
             wallet: wallet,
             variant: WalletCardVariant.detail,
@@ -129,61 +122,55 @@ class WalletDetailsView extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 8),
-        AnimatedSize(
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOutCubic,
-          alignment: Alignment.topCenter,
-          child: walletTxs.isEmpty
-              ? Container(
-                  padding: const EdgeInsets.all(24),
-                  decoration: BoxDecoration(
-                    color: AppColors.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: AppColors.outlineVariant),
-                  ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    'No transactions recorded for ${wallet.name} yet.',
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: AppColors.onSurfaceVariant,
-                    ),
-                  ),
-                )
-              : Material(
-                  color: AppColors.surface,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                    side: BorderSide(color: AppColors.outlineVariant),
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: Column(
-                    children: List.generate(walletTxs.length, (idx) {
-                      final tx = walletTxs[idx];
-                      return Column(
-                        key: ValueKey(tx.id),
-                        children: [
-                          TransactionRow(
-                            transaction: tx,
-                            subtitle:
-                                '${tx.category} • ${Formatters.fullDate(tx.date)}',
-                            hideBalance: finance.hideBalance,
-                            onTap: () => showTransactionDetailSheet(
-                              context: context,
-                              transaction: tx,
-                              walletName: wallet.shortName,
-                              onDelete: () => finance.deleteTransaction(tx.id),
-                            ),
-                            onDelete: () => finance.deleteTransaction(tx.id),
-                          ),
-                          if (idx < walletTxs.length - 1)
-                            const Divider(height: 1),
-                        ],
-                      );
-                    }),
+        walletTxs.isEmpty
+            ? Container(
+                padding: const EdgeInsets.all(24),
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: AppColors.outlineVariant),
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  'No transactions recorded for ${wallet.name} yet.',
+                  style: TextStyle(
+                    fontSize: 14,
+                    color: AppColors.onSurfaceVariant,
                   ),
                 ),
-        ),
+              )
+            : Material(
+                color: AppColors.surface,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  side: BorderSide(color: AppColors.outlineVariant),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  children: List.generate(walletTxs.length, (idx) {
+                    final tx = walletTxs[idx];
+                    return Column(
+                      key: ValueKey(tx.id),
+                      children: [
+                        TransactionRow(
+                          transaction: tx,
+                          subtitle:
+                              '${tx.category} • ${Formatters.fullDate(tx.date)}',
+                          onTap: () => showTransactionDetailSheet(
+                            context: context,
+                            transaction: tx,
+                            walletName: wallet.shortName,
+                            onDelete: () => finance.deleteTransaction(tx.id),
+                          ),
+                          onDelete: () => finance.deleteTransaction(tx.id),
+                        ),
+                        if (idx < walletTxs.length - 1)
+                          const Divider(height: 1),
+                      ],
+                    );
+                  }),
+                ),
+              ),
       ],
     );
   }

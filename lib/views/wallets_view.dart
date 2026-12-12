@@ -124,36 +124,22 @@ class WalletsView extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 20),
-        ...finance.wallets.asMap().entries.map(
-          (entry) {
-            final idx = entry.key;
-            final wallet = entry.value;
-            return TweenAnimationBuilder<double>(
-              key: ValueKey('wallets_card_${wallet.id}'),
-              tween: Tween(begin: 0, end: 1),
-              duration: Duration(milliseconds: 240 + (idx * 55).clamp(0, 220)),
-              curve: Curves.easeOutCubic,
-              builder: (context, value, child) => Opacity(
-                opacity: value,
-                child: Transform.translate(
-                  offset: Offset(0, 12 * (1 - value)),
-                  child: child,
+        ...finance.wallets.map(
+          (wallet) => Padding(
+            key: ValueKey('wallets_card_${wallet.id}'),
+            padding: const EdgeInsets.only(bottom: 14),
+            child: RepaintBoundary(
+              child: WalletCard(
+                wallet: wallet,
+                variant: WalletCardVariant.full,
+                hideBalance: finance.hideBalance,
+                onTap: () => nav.navigate(
+                  AppRoute.walletDetails,
+                  walletId: wallet.id,
                 ),
               ),
-              child: Padding(
-                padding: const EdgeInsets.only(bottom: 14),
-                child: WalletCard(
-                  wallet: wallet,
-                  variant: WalletCardVariant.full,
-                  hideBalance: finance.hideBalance,
-                  onTap: () => nav.navigate(
-                    AppRoute.walletDetails,
-                    walletId: wallet.id,
-                  ),
-                ),
-              ),
-            );
-          },
+            ),
+          ),
         ),
       ],
     );

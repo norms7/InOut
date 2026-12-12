@@ -124,7 +124,7 @@ class _StatisticsViewState extends State<StatisticsView> {
                 };
                 return Expanded(
                   child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 220),
+                    duration: const Duration(milliseconds: 160),
                     curve: Curves.easeOutCubic,
                     decoration: BoxDecoration(
                       color: active ? AppColors.primary : Colors.transparent,
@@ -139,7 +139,7 @@ class _StatisticsViewState extends State<StatisticsView> {
                           padding: const EdgeInsets.symmetric(vertical: 8),
                           child: Center(
                             child: AnimatedDefaultTextStyle(
-                              duration: const Duration(milliseconds: 180),
+                              duration: const Duration(milliseconds: 150),
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w500,
@@ -162,12 +162,12 @@ class _StatisticsViewState extends State<StatisticsView> {
         const SizedBox(height: 20),
 
         AnimatedSwitcher(
-          duration: const Duration(milliseconds: 240),
+          duration: const Duration(milliseconds: 180),
           switchInCurve: Curves.easeOutCubic,
           switchOutCurve: Curves.easeInCubic,
           transitionBuilder: (child, animation) {
             final slide = Tween<Offset>(
-              begin: const Offset(0, 0.025),
+              begin: const Offset(0, 0.015),
               end: Offset.zero,
             ).animate(animation);
             return FadeTransition(
@@ -319,7 +319,7 @@ class _StatisticsViewState extends State<StatisticsView> {
                       begin: 0,
                       end: (finance.budgetUsagePercent / 100).clamp(0.0, 1.0),
                     ),
-                    duration: const Duration(milliseconds: 520),
+                    duration: const Duration(milliseconds: 280),
                     curve: Curves.easeOutCubic,
                     builder: (context, value, _) => LinearProgressIndicator(
                       value: value,
@@ -513,15 +513,16 @@ class _BarChartCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: AppColors.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: AppColors.outlineVariant),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
+    return RepaintBoundary(
+      child: Material(
+        color: AppColors.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: AppColors.outlineVariant),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
         child: Column(
           children: [
             Row(
@@ -571,9 +572,7 @@ class _BarChartCard extends StatelessWidget {
                                     begin: 0.05,
                                     end: bar.fraction.clamp(0.1, 1.0),
                                   ),
-                                  duration: Duration(
-                                    milliseconds: 360 + (idx * 45),
-                                  ),
+                                  duration: const Duration(milliseconds: 260),
                                   curve: Curves.easeOutCubic,
                                   builder: (context, heightFactor, _) =>
                                       FractionallySizedBox(
@@ -581,7 +580,7 @@ class _BarChartCard extends StatelessWidget {
                                     widthFactor: 1,
                                     child: AnimatedContainer(
                                       duration:
-                                          const Duration(milliseconds: 200),
+                                          const Duration(milliseconds: 150),
                                       decoration: BoxDecoration(
                                         color: (bar.highlight || selected)
                                             ? AppColors.primary
@@ -598,7 +597,7 @@ class _BarChartCard extends StatelessWidget {
                             ),
                             const SizedBox(height: 6),
                             AnimatedDefaultTextStyle(
-                              duration: const Duration(milliseconds: 180),
+                              duration: const Duration(milliseconds: 150),
                               style: TextStyle(
                                 fontSize: 11,
                                 fontWeight: (bar.activeText || selected)
@@ -620,6 +619,7 @@ class _BarChartCard extends StatelessWidget {
             ),
           ],
         ),
+      ),
       ),
     );
   }

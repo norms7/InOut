@@ -46,12 +46,12 @@ class MainShellView extends StatelessWidget {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 540),
             child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 260),
+              duration: const Duration(milliseconds: 180),
               switchInCurve: Curves.easeOutCubic,
               switchOutCurve: Curves.easeInCubic,
               transitionBuilder: (child, animation) {
                 final slide = Tween<Offset>(
-                  begin: const Offset(0, 0.025),
+                  begin: const Offset(0, 0.015),
                   end: Offset.zero,
                 ).animate(animation);
                 return FadeTransition(
@@ -165,7 +165,7 @@ class _NavTabItem extends StatelessWidget {
     final color = selected ? AppColors.primary : AppColors.onSurfaceVariant;
     return Expanded(
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 220),
+        duration: const Duration(milliseconds: 160),
         curve: Curves.easeOutCubic,
         margin: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
         decoration: BoxDecoration(
@@ -183,9 +183,9 @@ class _NavTabItem extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 AnimatedScale(
-                  scale: selected ? 1.08 : 1.0,
-                  duration: const Duration(milliseconds: 220),
-                  curve: Curves.easeOutBack,
+                  scale: selected ? 1.06 : 1.0,
+                  duration: const Duration(milliseconds: 160),
+                  curve: Curves.easeOutCubic,
                   child: Icon(
                     selected ? activeIcon : icon,
                     size: 21,
@@ -194,7 +194,7 @@ class _NavTabItem extends StatelessWidget {
                 ),
                 const SizedBox(height: 3),
                 AnimatedDefaultTextStyle(
-                  duration: const Duration(milliseconds: 200),
+                  duration: const Duration(milliseconds: 150),
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: selected ? FontWeight.w600 : FontWeight.w500,

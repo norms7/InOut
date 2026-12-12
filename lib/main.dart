@@ -65,7 +65,7 @@ class _InOutAppState extends State<InOutApp> {
             theme: AppTheme.lightTheme,
             darkTheme: AppTheme.darkTheme,
             themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
-            themeAnimationDuration: const Duration(milliseconds: 240),
+            themeAnimationDuration: const Duration(milliseconds: 180),
             themeAnimationCurve: Curves.easeOutCubic,
             scrollBehavior: const _AppScrollBehavior(),
             home: const _AppRouter(),
@@ -94,12 +94,12 @@ class _AppRouter extends StatelessWidget {
     };
 
     return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 300),
+      duration: const Duration(milliseconds: 200),
       switchInCurve: Curves.easeOutCubic,
       switchOutCurve: Curves.easeInCubic,
       transitionBuilder: (child, animation) {
         final slide = Tween<Offset>(
-          begin: const Offset(0, 0.03),
+          begin: const Offset(0, 0.02),
           end: Offset.zero,
         ).animate(animation);
         return FadeTransition(
