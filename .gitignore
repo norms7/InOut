@@ -78,4 +78,7 @@ app.*.map.json
 # Supabase CLI binaries
 supabase.exe
 supabase
-windows_amd64/
+windows_amd64/git add .gitignore
+
+# Node dependencies
+node_modules/
