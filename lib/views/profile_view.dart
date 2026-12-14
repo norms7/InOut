@@ -371,8 +371,9 @@ class _ProfileViewState extends State<ProfileView> {
                         ),
                         const SizedBox(height: 10),
                         OutlinedButton.icon(
-                          onPressed: () {
-                            finance.resetDemoData();
+                          onPressed: () async {
+                            await finance.resetDemoData();
+                            if (!mounted) return;
                             _nameController.text = finance.user.name;
                             _emailController.text = finance.user.email;
                             setState(() => _openPanel = null);
@@ -384,6 +385,89 @@ class _ProfileViewState extends State<ProfileView> {
                             foregroundColor: AppColors.onSurface,
                           ),
                         ),
+                        if (scope.auth?.isCloudConfigured ?? false) ...[
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: OutlinedButton(
+                                  onPressed: () async {
+                                    final messenger =
+                                        ScaffoldMessenger.of(context);
+                                    try {
+                                      await scope.sync?.exportUserData();
+                                      messenger.showSnackBar(
+                                        const SnackBar(
+                                          content: Text(
+                                            'Account data export prepared.',
+                                          ),
+                                        ),
+                                      );
+                                    } catch (_) {
+                                      messenger.showSnackBar(
+                                        const SnackBar(
+                                          content: Text(
+                                            'Connect to the internet to export cloud data.',
+                                          ),
+                                        ),
+                                      );
+                                    }
+                                  },
+                                  style: OutlinedButton.styleFrom(
+                                    backgroundColor: AppColors.surface,
+                                    foregroundColor: AppColors.onSurface,
+                                  ),
+                                  child: const Text('Export Data'),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: OutlinedButton(
+                                  onPressed: () async {
+                                    final confirmed = await showDialog<bool>(
+                                      context: context,
+                                      builder: (ctx) => AlertDialog(
+                                        title: const Text('Delete Account?'),
+                                        content: const Text(
+                                          'This permanently deletes your cloud ledger and signs you out of InOut.',
+                                        ),
+                                        actions: [
+                                          TextButton(
+                                            onPressed: () =>
+                                                Navigator.of(ctx).pop(false),
+                                            child: const Text('Cancel'),
+                                          ),
+                                          TextButton(
+                                            onPressed: () =>
+                                                Navigator.of(ctx).pop(true),
+                                            child: Text(
+                                              'Delete',
+                                              style: TextStyle(
+                                                color: AppColors.negative,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    );
+                                    if (confirmed != true || !mounted) return;
+                                    final deleted =
+                                        await scope.auth!.deleteAccount();
+                                    if (!mounted) return;
+                                    if (deleted) {
+                                      nav.navigate(AppRoute.login);
+                                    }
+                                  },
+                                  style: OutlinedButton.styleFrom(
+                                    backgroundColor: AppColors.surface,
+                                    foregroundColor: AppColors.negative,
+                                  ),
+                                  child: const Text('Delete Account'),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -397,8 +481,13 @@ class _ProfileViewState extends State<ProfileView> {
 
         // Logout
         OutlinedButton.icon(
-          onPressed: () {
-            finance.logout();
+          onPressed: () async {
+            if (scope.auth != null) {
+              await scope.auth!.signOut();
+            } else {
+              finance.logout();
+            }
+            if (!mounted) return;
             nav.navigate(AppRoute.login);
           },
           icon: const Icon(Icons.logout_rounded, size: 18),

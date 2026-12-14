@@ -30,19 +30,55 @@ class _LoginViewState extends State<LoginView> {
     super.dispose();
   }
 
-  void _handleSubmit() {
+  Future<void> _handleSubmit() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     final scope = AppScope.of(context);
-    scope.finance.login(
-      _emailController.text,
-      name: _isSignUp ? _nameController.text : null,
-    );
+    final auth = scope.auth;
+
+    if (auth == null || !auth.isCloudConfigured) {
+      scope.finance.login(
+        _emailController.text,
+        name: _isSignUp ? _nameController.text : null,
+      );
+      scope.navigation.navigate(AppRoute.dashboard);
+      return;
+    }
+
+    final ok = _isSignUp
+        ? await auth.signUp(
+            fullName: _nameController.text,
+            email: _emailController.text,
+            password: _passwordController.text,
+          )
+        : await auth.signIn(
+            email: _emailController.text,
+            password: _passwordController.text,
+          );
+    if (!mounted || !ok) return;
     scope.navigation.navigate(AppRoute.dashboard);
+  }
+
+  Future<void> _handleForgotPassword() async {
+    final scope = AppScope.of(context);
+    final auth = scope.auth;
+    if (auth == null || !auth.isCloudConfigured) {
+      setState(() => _forgotSent = true);
+      return;
+    }
+    final sent = await auth.sendPasswordReset(_emailController.text);
+    if (!mounted) return;
+    if (sent) {
+      setState(() => _forgotSent = true);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final nav = AppScope.of(context).navigation;
+    final scope = AppScope.of(context);
+    final nav = scope.navigation;
+    final auth = scope.auth;
+    final isBusy = auth?.isBusy ?? false;
+    final errorMessage = auth?.errorMessage;
 
     return Scaffold(
       backgroundColor: AppColors.surface,
@@ -228,8 +264,8 @@ class _LoginViewState extends State<LoginView> {
                                     Align(
                                       alignment: Alignment.centerRight,
                                       child: TextButton(
-                                        onPressed: () =>
-                                            setState(() => _forgotSent = true),
+                                        onPressed:
+                                            isBusy ? null : _handleForgotPassword,
                                         child: Text(
                                           'Forgot password?',
                                           style: TextStyle(
@@ -272,9 +308,33 @@ class _LoginViewState extends State<LoginView> {
                                 )
                               : const SizedBox.shrink(),
                         ),
+                        if (errorMessage != null && errorMessage.isNotEmpty) ...[
+                          const SizedBox(height: 12),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.negativeContainer,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: AppColors.negative.withOpacity(0.3),
+                              ),
+                            ),
+                            child: Text(
+                              errorMessage,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                                color: AppColors.onNegativeContainer,
+                              ),
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 16),
                         FilledButton(
-                          onPressed: _handleSubmit,
+                          onPressed: isBusy ? null : _handleSubmit,
                           style: FilledButton.styleFrom(
                             backgroundColor: AppColors.primary,
                             foregroundColor: AppColors.onPrimary,
@@ -285,14 +345,24 @@ class _LoginViewState extends State<LoginView> {
                           ),
                           child: AnimatedSwitcher(
                             duration: const Duration(milliseconds: 180),
-                            child: Text(
-                              _isSignUp ? 'Sign up' : 'Login',
-                              key: ValueKey(_isSignUp),
-                              style: const TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
+                            child: isBusy
+                                ? SizedBox(
+                                    key: const ValueKey('loading'),
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: AppColors.onPrimary,
+                                    ),
+                                  )
+                                : Text(
+                                    _isSignUp ? 'Sign up' : 'Login',
+                                    key: ValueKey(_isSignUp),
+                                    style: const TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
                           ),
                         ),
                       ],

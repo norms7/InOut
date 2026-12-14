@@ -1,0 +1,28 @@
+{
+  "name": "expensetracker",
+  "version": "1.0.0",
+  "description": "A Philippine Peso (`₱`) personal finance, multi-wallet, and monthly budget tracker designed for tracking **Cash on-hand**, **GCash**, **maya**, **BDO**, **BPI**, and custom bank or e-wallet accounts with clean **Flutter MVC** architecture and a synchronized web preview.",
+  "main": "index.js",
+  "directories": {
+    "lib": "lib",
+    "test": "test"
+  },
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/norms7/InOut.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/norms7/InOut/issues"
+  },
+  "homepage": "https://github.com/norms7/InOut#readme",
+  "devDependencies": {
+    "supabase": "^3.6.0"
+  }
+}

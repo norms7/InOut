@@ -28,6 +28,19 @@ class _SplashViewState extends State<SplashView>
   late final Animation<double> _barProgress;
   late final Animation<double> _footerOpacity;
   Timer? _autoNavTimer;
+  Future<bool>? _sessionCheckFuture;
+  bool _checkStarted = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_checkStarted) return;
+    _checkStarted = true;
+    final auth = AppScope.of(context).auth;
+    if (auth != null && auth.isCloudConfigured) {
+      _sessionCheckFuture = auth.tryRestoreSessionOnLaunch();
+    }
+  }
 
   @override
   void initState() {
@@ -94,13 +107,25 @@ class _SplashViewState extends State<SplashView>
     );
 
     _controller.forward();
-    _autoNavTimer = Timer(const Duration(milliseconds: 2750), _goToLogin);
+    _autoNavTimer = Timer(const Duration(milliseconds: 2750), _goToNext);
   }
 
-  void _goToLogin() {
+  Future<void> _goToNext() async {
     _autoNavTimer?.cancel();
     if (!mounted) return;
-    AppScope.of(context).navigation.navigate(AppRoute.login);
+    final scope = AppScope.of(context);
+    var restored = false;
+    if (_sessionCheckFuture != null) {
+      try {
+        restored = await _sessionCheckFuture!;
+      } catch (_) {
+        restored = false;
+      }
+    }
+    if (!mounted) return;
+    scope.navigation.navigate(
+      restored ? AppRoute.dashboard : AppRoute.login,
+    );
   }
 
   @override
@@ -235,7 +260,7 @@ class _SplashViewState extends State<SplashView>
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           TextButton.icon(
-                            onPressed: _goToLogin,
+                            onPressed: _goToNext,
                             style: TextButton.styleFrom(
                               foregroundColor: AppLightColors.primary,
                               padding: const EdgeInsets.symmetric(
