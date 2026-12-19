@@ -103,6 +103,135 @@ void main() {
     expect(find.text('Keep this version'), findsNothing);
     expect(find.text('Use server version'), findsNothing);
   });
+
+  testWidgets('shows both paired-transfer versions and atomic choices',
+      (tester) async {
+    var keptLocal = false;
+    var usedRemote = false;
+    final conflict = TransactionConflictModel(
+      mutationId: 'transfer-mutation',
+      entityId: 'transfer-group',
+      entityType: SyncEntityType.transferPair,
+      operation: SyncOperation.delete,
+      remoteVersion: 8,
+      createdAt: '2026-01-02T00:00:00Z',
+      localTransaction: null,
+      remoteTransaction: null,
+      localTransferTransactions: [
+        _transfer(
+          id: 'outgoing',
+          type: TransactionType.expense,
+          walletId: 'cash',
+          deleted: true,
+        ),
+        _transfer(
+          id: 'incoming',
+          type: TransactionType.income,
+          walletId: 'bank',
+          deleted: true,
+        ),
+      ],
+      remoteTransferTransactions: [
+        _transfer(
+          id: 'outgoing',
+          type: TransactionType.expense,
+          walletId: 'cash',
+          deleted: false,
+          version: 5,
+        ),
+        _transfer(
+          id: 'incoming',
+          type: TransactionType.income,
+          walletId: 'bank',
+          deleted: false,
+          version: 8,
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TransactionConflictCard(
+            conflict: conflict,
+            wallets: const [],
+            resolving: false,
+            onKeepLocal: () => keptLocal = true,
+            onUseRemote: () => usedRemote = true,
+          ),
+        ),
+      ),
+    );
+
+    expect(
+        find.text('Paired transfer changed on another device'), findsOneWidget);
+    expect(find.textContaining('Sent ₱3.00'), findsNWidgets(2));
+    expect(find.textContaining('Received ₱3.00'), findsNWidgets(2));
+    expect(find.text('Keep local deletion'), findsOneWidget);
+    expect(find.text('Use server pair'), findsOneWidget);
+
+    await tester.tap(find.text('Keep local deletion'));
+    await tester.tap(find.text('Use server pair'));
+    expect(keptLocal, isTrue);
+    expect(usedRemote, isTrue);
+  });
+
+  testWidgets('does not offer choices for an incomplete transfer snapshot',
+      (tester) async {
+    final conflict = TransactionConflictModel(
+      mutationId: 'transfer-mutation',
+      entityId: 'transfer-group',
+      entityType: SyncEntityType.transferPair,
+      operation: SyncOperation.delete,
+      remoteVersion: 8,
+      createdAt: '2026-01-02T00:00:00Z',
+      localTransaction: null,
+      remoteTransaction: null,
+      localTransferTransactions: [
+        _transfer(
+          id: 'outgoing',
+          type: TransactionType.expense,
+          walletId: 'cash',
+          deleted: true,
+        ),
+        _transfer(
+          id: 'incoming',
+          type: TransactionType.income,
+          walletId: 'bank',
+          deleted: true,
+        ),
+      ],
+      remoteTransferTransactions: [
+        _transfer(
+          id: 'outgoing',
+          type: TransactionType.expense,
+          walletId: 'cash',
+          deleted: false,
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TransactionConflictCard(
+            conflict: conflict,
+            wallets: const [],
+            resolving: false,
+            onKeepLocal: () {},
+            onUseRemote: () {},
+          ),
+        ),
+      ),
+    );
+
+    expect(
+      find.textContaining('A safe choice requires both matching transfer legs'),
+      findsOneWidget,
+    );
+    expect(find.text('Keep local deletion'), findsNothing);
+    expect(find.text('Use server pair'), findsNothing);
+  });
 }
 
 TransactionModel _transaction({
@@ -122,5 +251,29 @@ TransactionModel _transaction({
     date: '2026-01-01',
     timeLabel: '12:00 PM',
     transferGroupId: transferGroupId,
+  );
+}
+
+TransactionModel _transfer({
+  required String id,
+  required TransactionType type,
+  required String walletId,
+  required bool deleted,
+  int version = 4,
+}) {
+  return TransactionModel(
+    id: id,
+    userId: 'user',
+    title: 'Transfer',
+    amountCentavos: 300,
+    type: type,
+    category: 'Transfer',
+    categoryId: 'transfer',
+    walletId: walletId,
+    date: '2026-01-01',
+    timeLabel: '12:00 PM',
+    transferGroupId: 'transfer-group',
+    deletedAt: deleted ? '2026-01-02T00:00:00Z' : null,
+    version: version,
   );
 }

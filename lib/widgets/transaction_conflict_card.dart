@@ -44,8 +44,32 @@ class TransactionConflictCard extends StatelessWidget {
         '${_walletName(transaction.walletId)} • ${transaction.date}';
   }
 
+  String _transferSummary(
+    List<TransactionModel> transactions, {
+    required String missingText,
+  }) {
+    if (transactions.length != 2) return missingText;
+    final outgoing = transactions
+        .where((transaction) => transaction.type == TransactionType.expense)
+        .toList();
+    final incoming = transactions
+        .where((transaction) => transaction.type == TransactionType.income)
+        .toList();
+    if (outgoing.length != 1 || incoming.length != 1) return missingText;
+
+    final out = outgoing.single;
+    final inTransaction = incoming.single;
+    final state = out.deletedAt == null ? 'Active pair' : 'Deleted pair';
+    return '$state\n'
+        'Sent ${Formatters.php(out.amountCentavos)} from '
+        '${_walletName(out.walletId)}\n'
+        'Received ${Formatters.php(inTransaction.amountCentavos)} in '
+        '${_walletName(inTransaction.walletId)}';
+  }
+
   @override
   Widget build(BuildContext context) {
+    final isTransferPair = conflict.isTransferPair;
     return Card(
       color: AppColors.surface,
       margin: const EdgeInsets.only(bottom: 12),
@@ -59,7 +83,9 @@ class TransactionConflictCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Transaction changed on another device',
+              isTransferPair
+                  ? 'Paired transfer changed on another device'
+                  : 'Transaction changed on another device',
               style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w700,
@@ -68,26 +94,43 @@ class TransactionConflictCard extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             _ConflictVersion(
-              title: 'This device',
-              summary: _versionSummary(
-                conflict.localTransaction,
-                missingText: 'Local transaction unavailable.',
-              ),
+              title: isTransferPair
+                  ? 'This device • transfer pair'
+                  : 'This device',
+              summary: isTransferPair
+                  ? _transferSummary(
+                      conflict.localTransferTransactions,
+                      missingText: 'Local transfer pair unavailable.',
+                    )
+                  : _versionSummary(
+                      conflict.localTransaction,
+                      missingText: 'Local transaction unavailable.',
+                    ),
             ),
             const SizedBox(height: 8),
             _ConflictVersion(
-              title: 'Latest server version',
-              summary: _versionSummary(
-                conflict.remoteTransaction,
-                missingText: 'No server transaction exists.',
-              ),
+              title: isTransferPair
+                  ? 'Latest server pair'
+                  : 'Latest server version',
+              summary: isTransferPair
+                  ? _transferSummary(
+                      conflict.remoteTransferTransactions,
+                      missingText:
+                          'Server transfer pair is incomplete or unavailable.',
+                    )
+                  : _versionSummary(
+                      conflict.remoteTransaction,
+                      missingText: 'No server transaction exists.',
+                    ),
             ),
             if (!conflict.canResolve) ...[
               const SizedBox(height: 10),
               Text(
-                conflict.hasLinkedTransfer
-                    ? 'This linked transfer is preserved and cannot be resolved one leg at a time.'
-                    : 'This conflict is missing its local transaction, so no changes can be made.',
+                isTransferPair
+                    ? 'A safe choice requires both matching transfer legs on both sides. The saved conflict remains unchanged.'
+                    : conflict.hasLinkedTransfer
+                        ? 'This linked transfer is preserved and cannot be resolved one leg at a time.'
+                        : 'This conflict is missing its local transaction, so no changes can be made.',
                 style: TextStyle(
                   fontSize: 12,
                   color: AppColors.onSurfaceVariant,
@@ -102,7 +145,11 @@ class TransactionConflictCard extends StatelessWidget {
                 children: [
                   OutlinedButton(
                     onPressed: resolving ? null : onKeepLocal,
-                    child: const Text('Keep this version'),
+                    child: Text(
+                      isTransferPair
+                          ? 'Keep local deletion'
+                          : 'Keep this version',
+                    ),
                   ),
                   FilledButton(
                     onPressed: resolving ? null : onUseRemote,
@@ -110,7 +157,9 @@ class TransactionConflictCard extends StatelessWidget {
                       backgroundColor: AppColors.primary,
                       foregroundColor: AppColors.onPrimary,
                     ),
-                    child: const Text('Use server version'),
+                    child: Text(
+                      isTransferPair ? 'Use server pair' : 'Use server version',
+                    ),
                   ),
                 ],
               ),

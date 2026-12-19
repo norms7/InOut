@@ -27,6 +27,13 @@
 - **Tests:** File-backed SQLite tests cover local rebase, remote apply across wallets and transaction types, remote tombstones/absence, negative-balance rollback, account mismatch, and transfer blocking. Widget tests cover the version comparison and supported/unsupported actions.
 - **Risk:** Server-side mutation semantics, concurrent edits, and PostgreSQL acknowledgement/retry behavior remain unverified without approved staging.
 
+### Paired-transfer conflict resolution
+- **Status:** Implemented locally; full Flutter verification passed; PostgreSQL behavior remains unverified.
+- **Changes:** Open transfer-pair conflicts now load both local legs and both server snapshot legs. The UI offers only whole-pair choices when each side has matching IDs, one expense and one income leg, equal positive centavo amounts, distinct wallets, and consistent deletion state. Keeping the local deletion rebases both leg versions on the same mutation ID; if the server pair is already deleted, local legs are marked synchronized without a redundant retry. Choosing the server pair adjusts both cached wallet effects and replaces both legs in one SQLite transaction. Incomplete, mismatched, or malformed remote pairs remain visible and unresolved.
+- **Files:** `lib/models/transaction_conflict_model.dart`, `lib/data_sources/local/daos/sync_queue_dao.dart`, `lib/repositories/transaction_repository.dart`, `lib/views/profile_view.dart`, `lib/widgets/transaction_conflict_card.dart`, and the repository/widget tests.
+- **Tests:** Covers rebase of both versions, server-pair application and balance totals, already-deleted server pairs, incomplete snapshots, and no one-leg UI actions.
+- **Risk:** Remote RPC, PostgreSQL locking/version behavior, and races with simultaneous edits are not verified; these require an approved staging project.
+
 ### Transaction editing
 - **Status:** Implemented locally; full Flutter suite and debug APK build pass.
 - **Changes:** Single transactions can be edited from transaction details. Repository updates reverse the old wallet effect, apply the new integer-centavo effect, and update the transaction/outbox atomically. Repeated queued edits reuse one stable mutation ID; edits are rejected while the mutation is in flight or an unresolved conflict exists. Transfer legs do not expose one-sided editing.

@@ -11,7 +11,7 @@
 
 - File-backed regression tests use SQLite FFI, not `sqflite_sqlcipher`; actual encrypted database close/reopen, restart recovery, and key-loss behavior need an Android device or emulator.
 - The environment has no connected Android device/emulator, so APK install and core mobile workflows remain unverified.
-- Single-transaction conflicts have explicit local/server choices with local SQLite balance adjustment and stable-ID rebasing. Linked-transfer conflicts remain preserved and blocked until pair-level resolution can be implemented and tested atomically.
+- Transaction and paired-transfer conflicts have explicit local/server choices with local SQLite balance adjustment and stable-ID rebasing. Paired choices are available only for complete matching pairs; PostgreSQL behavior and concurrent-device outcomes remain unverified.
 - Transaction editing is covered locally, but server acknowledgement/version behavior under network failures and concurrent edits still requires approved staging validation.
 - Android automatic backup is disabled. A secure backup/restore strategy is not implemented.
 

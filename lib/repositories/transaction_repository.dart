@@ -76,6 +76,45 @@ class TransactionRepository {
     final conflicts = <TransactionConflictModel>[];
     for (final row in rows) {
       final entityId = row['entity_id'] as String;
+      final entityType = SyncMutationModel.entityTypeFromSql(
+        row['entity_type'] as String,
+      );
+      final operation = SyncMutationModel.operationFromSql(
+        row['operation'] as String,
+      );
+      final remoteVersion = (row['remote_version'] as int?) ?? 0;
+
+      if (entityType == SyncEntityType.transferPair) {
+        final localPair = await _transactionDao.getByTransferGroupId(
+          db,
+          userId: userId,
+          transferGroupId: entityId,
+        );
+        final remotePair = await _parseRemoteTransferSnapshot(
+          db,
+          jsonDecode(row['remote_payload_json'] as String),
+          userId: userId,
+          transferGroupId: entityId,
+          remoteVersion: remoteVersion,
+        );
+        conflicts.add(
+          TransactionConflictModel(
+            mutationId: row['client_mutation_id'] as String,
+            entityId: entityId,
+            entityType: entityType,
+            operation: operation,
+            remoteVersion: remoteVersion,
+            createdAt: row['created_at'] as String,
+            localTransaction: null,
+            remoteTransaction: null,
+            localTransferTransactions: localPair,
+            remoteTransferTransactions: remotePair ?? const [],
+            transferSnapshotValid: remotePair != null,
+          ),
+        );
+        continue;
+      }
+
       final local = await _transactionDao.getById(db, entityId);
       if (local != null && local.userId != userId) {
         throw const ValidationException(
@@ -83,7 +122,6 @@ class TransactionRepository {
         );
       }
 
-      final remoteVersion = (row['remote_version'] as int?) ?? 0;
       final remote = await _parseRemoteSnapshot(
         db,
         jsonDecode(row['remote_payload_json'] as String),
@@ -96,9 +134,7 @@ class TransactionRepository {
         TransactionConflictModel(
           mutationId: row['client_mutation_id'] as String,
           entityId: entityId,
-          operation: SyncMutationModel.operationFromSql(
-            row['operation'] as String,
-          ),
+          operation: operation,
           remoteVersion: remoteVersion,
           createdAt: row['created_at'] as String,
           localTransaction: local,
@@ -119,9 +155,24 @@ class TransactionRepository {
     await db.transaction((txn) async {
       final conflict = await _syncQueueDao.getConflict(txn, mutationId);
       final mutation = await _syncQueueDao.getMutation(txn, mutationId);
-      if (conflict == null ||
-          mutation == null ||
-          conflict['entity_type'] != 'transaction' ||
+      if (conflict == null || mutation == null) {
+        throw const ValidationException(
+          'This conflict is no longer available for resolution.',
+        );
+      }
+
+      if (conflict['entity_type'] == 'transfer_pair') {
+        await _resolveTransferConflict(
+          txn,
+          userId: userId,
+          conflict: conflict,
+          mutation: mutation,
+          keepLocal: keepLocal,
+        );
+        return;
+      }
+
+      if (conflict['entity_type'] != 'transaction' ||
           mutation.entityType != SyncEntityType.transaction ||
           (mutation.operation != SyncOperation.upsert &&
               mutation.operation != SyncOperation.delete) ||
@@ -199,6 +250,140 @@ class TransactionRepository {
     });
   }
 
+  Future<void> _resolveTransferConflict(
+    DatabaseExecutor txn, {
+    required String userId,
+    required Map<String, Object?> conflict,
+    required SyncMutationModel mutation,
+    required bool keepLocal,
+  }) async {
+    if (conflict['entity_id'] != mutation.entityId ||
+        mutation.entityType != SyncEntityType.transferPair ||
+        mutation.operation != SyncOperation.delete ||
+        mutation.status != SyncQueueItemStatus.failedPermanent) {
+      throw const ValidationException(
+        'This paired transfer conflict is not available for resolution.',
+      );
+    }
+
+    final localPair = await _transactionDao.getByTransferGroupId(
+      txn,
+      userId: userId,
+      transferGroupId: mutation.entityId,
+    );
+    final remoteVersion = (conflict['remote_version'] as int?) ?? 0;
+    final remotePair = await _parseRemoteTransferSnapshot(
+      txn,
+      jsonDecode(conflict['remote_payload_json'] as String),
+      userId: userId,
+      transferGroupId: mutation.entityId,
+      remoteVersion: remoteVersion,
+    );
+    final pairConflict = TransactionConflictModel(
+      mutationId: mutation.id,
+      entityId: mutation.entityId,
+      entityType: SyncEntityType.transferPair,
+      operation: mutation.operation,
+      remoteVersion: remoteVersion,
+      createdAt: conflict['created_at'] as String,
+      localTransaction: null,
+      remoteTransaction: null,
+      localTransferTransactions: localPair,
+      remoteTransferTransactions: remotePair ?? const [],
+      transferSnapshotValid: remotePair != null,
+    );
+    if (!pairConflict.canResolve) {
+      throw const ValidationException(
+        'This transfer conflict does not contain two matching, consistent pairs.',
+      );
+    }
+
+    final remoteById = {
+      for (final transaction in remotePair!) transaction.id: transaction,
+    };
+    if (keepLocal) {
+      if (pairConflict.remoteTransferIsDeleted) {
+        for (final local in localPair) {
+          await _transactionDao.upsertTransaction(
+            txn,
+            local.copyWith(
+              version: remoteById[local.id]!.version,
+              syncStatus: LocalSyncStatus.synced,
+            ),
+          );
+        }
+        await _syncQueueDao.resolveConflict(
+          txn,
+          mutationId: mutation.id,
+          resolution: 'local',
+        );
+        return;
+      }
+
+      final payload = jsonDecode(mutation.payloadJson);
+      if (payload is! Map<String, dynamic> ||
+          payload['transfer_group_id'] != mutation.entityId) {
+        throw const FormatException(
+          'The local transfer deletion payload is invalid.',
+        );
+      }
+      final outgoing = localPair.singleWhere(
+        (transaction) => transaction.type == TransactionType.expense,
+      );
+      final incoming = localPair.singleWhere(
+        (transaction) => transaction.type == TransactionType.income,
+      );
+      if (payload['out_transaction_id'] != outgoing.id ||
+          payload['in_transaction_id'] != incoming.id) {
+        throw const FormatException(
+          'The local transfer deletion payload does not match its pair.',
+        );
+      }
+      payload['out_base_version'] = remoteById[outgoing.id]!.version;
+      payload['in_base_version'] = remoteById[incoming.id]!.version;
+
+      for (final local in localPair) {
+        await _transactionDao.upsertTransaction(
+          txn,
+          local.copyWith(
+            version: remoteById[local.id]!.version,
+            syncStatus: LocalSyncStatus.pending,
+          ),
+        );
+      }
+      await _syncQueueDao.requeueResolvedTransferDelete(
+        txn,
+        mutationId: mutation.id,
+        payloadJson: jsonEncode(payload),
+        baseVersion: remoteVersion,
+      );
+      await _syncQueueDao.resolveConflict(
+        txn,
+        mutationId: mutation.id,
+        resolution: 'local',
+      );
+      return;
+    }
+
+    await _applyTransactionEffects(
+      txn,
+      localTransactions: localPair,
+      remoteTransactions: remotePair,
+      userId: userId,
+    );
+    for (final remote in remotePair) {
+      await _transactionDao.upsertTransaction(
+        txn,
+        remote.copyWith(syncStatus: LocalSyncStatus.synced),
+      );
+    }
+    await _syncQueueDao.resolveConflict(
+      txn,
+      mutationId: mutation.id,
+      resolution: 'remote',
+    );
+  }
+
   Future<TransactionModel?> _parseRemoteSnapshot(
     DatabaseExecutor db,
     dynamic decoded, {
@@ -251,6 +436,82 @@ class TransactionRepository {
     );
   }
 
+  Future<List<TransactionModel>?> _parseRemoteTransferSnapshot(
+    DatabaseExecutor db,
+    dynamic decoded, {
+    required String userId,
+    required String transferGroupId,
+    required int remoteVersion,
+  }) async {
+    if (decoded is! Map<String, dynamic> ||
+        decoded['transfer_group_id'] != transferGroupId ||
+        decoded['transactions'] is! List) {
+      return null;
+    }
+    final rows = decoded['transactions'] as List;
+    if (rows.length != 2) return null;
+
+    final transactions = <TransactionModel>[];
+    for (final row in rows) {
+      if (row is! Map<String, dynamic> ||
+          row['id'] is! String ||
+          row['user_id'] != userId ||
+          row['wallet_id'] is! String ||
+          row['category_id'] is! String ||
+          row['title'] is! String ||
+          row['amount_centavos'] is! int ||
+          row['type'] is! String ||
+          !const ['expense', 'income'].contains(row['type']) ||
+          row['tx_date'] is! String ||
+          row['time_label'] is! String ||
+          row['transfer_group_id'] != transferGroupId ||
+          row['version'] is! int ||
+          (row['occurred_at'] != null && row['occurred_at'] is! String) ||
+          (row['notes'] != null && row['notes'] is! String) ||
+          (row['created_at'] != null && row['created_at'] is! String) ||
+          (row['updated_at'] != null && row['updated_at'] is! String) ||
+          (row['deleted_at'] != null && row['deleted_at'] is! String) ||
+          (row['is_seed'] != null && row['is_seed'] is! bool)) {
+        return null;
+      }
+      final categoryId = row['category_id'] as String;
+      final categoryName = await _transactionDao.getCategoryName(
+        db,
+        categoryId: categoryId,
+        userId: userId,
+      );
+      if (categoryName == null) return null;
+      transactions.add(
+        TransactionModel.fromJson(
+          row,
+          resolvedCategoryName: categoryName,
+        ),
+      );
+    }
+
+    final validPair = TransactionConflictModel(
+      mutationId: '',
+      entityId: transferGroupId,
+      entityType: SyncEntityType.transferPair,
+      operation: SyncOperation.delete,
+      remoteVersion: remoteVersion,
+      createdAt: '',
+      localTransaction: null,
+      remoteTransaction: null,
+      remoteTransferTransactions: transactions,
+    );
+    if (transactions.any((transaction) => transaction.userId != userId) ||
+        transactions.map((transaction) => transaction.id).toSet().length != 2 ||
+        transactions.map((transaction) => transaction.version).reduce(
+                  (left, right) => left > right ? left : right,
+                ) !=
+            remoteVersion ||
+        !validPair.hasValidRemoteTransferPair) {
+      return null;
+    }
+    return transactions;
+  }
+
   void _ensureActiveAccount(String userId) {
     if (_dbManager.activeUserId != userId) {
       throw const ValidationException(
@@ -264,7 +525,21 @@ class TransactionRepository {
     TransactionModel local,
     TransactionModel? remote,
     String userId,
-  ) async {
+  ) {
+    return _applyTransactionEffects(
+      txn,
+      localTransactions: [local],
+      remoteTransactions: remote == null ? const [] : [remote],
+      userId: userId,
+    );
+  }
+
+  Future<void> _applyTransactionEffects(
+    DatabaseExecutor txn, {
+    required Iterable<TransactionModel> localTransactions,
+    required Iterable<TransactionModel> remoteTransactions,
+    required String userId,
+  }) async {
     final deltas = <String, _WalletEffect>{};
     void addEffect(TransactionModel? transaction, int multiplier) {
       if (transaction == null || transaction.deletedAt != null) return;
@@ -281,8 +556,12 @@ class TransactionRepository {
       }
     }
 
-    addEffect(local, -1);
-    addEffect(remote, 1);
+    for (final local in localTransactions) {
+      addEffect(local, -1);
+    }
+    for (final remote in remoteTransactions) {
+      addEffect(remote, 1);
+    }
     for (final entry in deltas.entries) {
       final wallet = await _walletDao.getWalletById(txn, entry.key);
       if (wallet == null ||

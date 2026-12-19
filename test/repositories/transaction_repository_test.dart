@@ -75,6 +75,98 @@ void main() {
     });
   }
 
+  Future<void> seedTransferDeleteConflict({
+    int remoteOutVersion = 5,
+    int remoteInVersion = 8,
+    bool remoteDeleted = false,
+    int remoteLegCount = 2,
+  }) async {
+    const now = '2026-01-03T00:00:00Z';
+    await seedTransferPair();
+    final localRows = await database.query(
+      'transactions',
+      where: 'transfer_group_id = ?',
+      whereArgs: ['transfer-group'],
+    );
+    await database.update(
+      'transactions',
+      {'deleted_at': now, 'sync_status': 'pending'},
+      where: 'transfer_group_id = ?',
+      whereArgs: ['transfer-group'],
+    );
+    await WalletDao().updateBalances(
+      database,
+      walletId: 'wallet-source',
+      balanceCentavos: 1000,
+      totalReceivedCentavos: 0,
+      totalSpentCentavos: 0,
+      updatedAt: now,
+    );
+    await WalletDao().updateBalances(
+      database,
+      walletId: 'wallet-destination',
+      balanceCentavos: 200,
+      totalReceivedCentavos: 0,
+      totalSpentCentavos: 0,
+      updatedAt: now,
+    );
+
+    final remoteRows = localRows.take(remoteLegCount).map((row) {
+      final isOutgoing = row['type'] == 'expense';
+      return {
+        'id': row['id'],
+        'user_id': row['user_id'],
+        'wallet_id': row['wallet_id'],
+        'category_id': row['category_id'],
+        'title': row['title'],
+        'amount_centavos': row['amount_centavos'],
+        'type': row['type'],
+        'tx_date': row['tx_date'],
+        'time_label': row['time_label'],
+        'occurred_at': row['occurred_at'],
+        'notes': row['notes'],
+        'transfer_group_id': row['transfer_group_id'],
+        'created_at': row['created_at'],
+        'updated_at': now,
+        'deleted_at': remoteDeleted ? now : null,
+        'version': isOutgoing ? remoteOutVersion : remoteInVersion,
+      };
+    }).toList();
+    final payload = jsonEncode({
+      'transfer_group_id': 'transfer-group',
+      'out_transaction_id': 'transfer-out',
+      'out_base_version': 4,
+      'in_transaction_id': 'transfer-in',
+      'in_base_version': 6,
+    });
+    await database.insert('sync_queue', {
+      'id': 'transfer-delete-mutation',
+      'entity_type': 'transfer_pair',
+      'entity_id': 'transfer-group',
+      'operation': 'DELETE',
+      'payload_json': payload,
+      'base_version': 6,
+      'retry_count': 1,
+      'status': 'failed_permanent',
+      'created_at': now,
+    });
+    await database.insert('sync_conflicts', {
+      'client_mutation_id': 'transfer-delete-mutation',
+      'entity_type': 'transfer_pair',
+      'entity_id': 'transfer-group',
+      'local_payload_json': payload,
+      'remote_payload_json': jsonEncode({
+        'transfer_group_id': 'transfer-group',
+        'transactions': remoteRows,
+      }),
+      'remote_version': remoteOutVersion > remoteInVersion
+          ? remoteOutVersion
+          : remoteInVersion,
+      'created_at': now,
+      'status': 'open',
+    });
+  }
+
   Future<void> seedTransactionConflict({
     String transactionId = 'conflicted-transaction',
     String mutationId = 'conflicted-mutation',
@@ -737,6 +829,172 @@ void main() {
       ))
           .single['status'],
       'open',
+    );
+  });
+
+  test('keeps a transfer deletion by rebasing both leg versions atomically',
+      () async {
+    await seedTransferDeleteConflict();
+
+    final conflicts = await transactionRepository.loadOpenConflicts('user-a');
+    final conflict = conflicts.single;
+    expect(conflict.isTransferPair, isTrue);
+    expect(conflict.canResolve, isTrue);
+    expect(conflict.localTransferTransactions, hasLength(2));
+    expect(conflict.remoteTransferTransactions, hasLength(2));
+
+    await transactionRepository.resolveConflict(
+      userId: 'user-a',
+      mutationId: 'transfer-delete-mutation',
+      keepLocal: true,
+    );
+
+    final localPair = await TransactionDao().getByTransferGroupId(
+      database,
+      userId: 'user-a',
+      transferGroupId: 'transfer-group',
+    );
+    final mutation = (await database.query('sync_queue')).single;
+    final payload = jsonDecode(mutation['payload_json']! as String);
+    expect(localPair, hasLength(2));
+    expect(localPair.every((transaction) => transaction.deletedAt != null),
+        isTrue);
+    expect(
+        localPair
+            .every((transaction) => transaction.syncStatus.name == 'pending'),
+        isTrue);
+    expect(payload['out_base_version'], 5);
+    expect(payload['in_base_version'], 8);
+    expect(mutation['id'], 'transfer-delete-mutation');
+    expect(mutation['status'], 'queued');
+    expect(mutation['base_version'], 8);
+    expect(
+      (await database.query('sync_conflicts')).single['status'],
+      'resolved',
+    );
+    expect(
+      (await WalletDao().getWalletById(database, 'wallet-source'))!
+          .balanceCentavos,
+      1000,
+    );
+    expect(
+      (await WalletDao().getWalletById(database, 'wallet-destination'))!
+          .balanceCentavos,
+      200,
+    );
+  });
+
+  test('uses the server pair and restores both wallet effects atomically',
+      () async {
+    await seedTransferDeleteConflict();
+
+    await transactionRepository.resolveConflict(
+      userId: 'user-a',
+      mutationId: 'transfer-delete-mutation',
+      keepLocal: false,
+    );
+
+    final localPair = await TransactionDao().getByTransferGroupId(
+      database,
+      userId: 'user-a',
+      transferGroupId: 'transfer-group',
+    );
+    expect(localPair, hasLength(2));
+    expect(localPair.every((transaction) => transaction.deletedAt == null),
+        isTrue);
+    expect(
+        localPair
+            .every((transaction) => transaction.syncStatus.name == 'synced'),
+        isTrue);
+    expect(
+      (await WalletDao().getWalletById(database, 'wallet-source'))!
+          .balanceCentavos,
+      700,
+    );
+    expect(
+      (await WalletDao().getWalletById(database, 'wallet-source'))!
+          .totalSpentCentavos,
+      300,
+    );
+    expect(
+      (await WalletDao().getWalletById(database, 'wallet-destination'))!
+          .balanceCentavos,
+      500,
+    );
+    expect(
+      (await WalletDao().getWalletById(database, 'wallet-destination'))!
+          .totalReceivedCentavos,
+      300,
+    );
+    expect(
+      (await database.query('sync_conflicts')).single['status'],
+      'resolved',
+    );
+  });
+
+  test('marks a locally deleted pair synced when server already deleted both',
+      () async {
+    await seedTransferDeleteConflict(remoteDeleted: true);
+
+    final conflict =
+        (await transactionRepository.loadOpenConflicts('user-a')).single;
+    expect(conflict.canResolve, isTrue);
+    expect(conflict.remoteTransferIsDeleted, isTrue);
+
+    await transactionRepository.resolveConflict(
+      userId: 'user-a',
+      mutationId: 'transfer-delete-mutation',
+      keepLocal: true,
+    );
+
+    final localPair = await TransactionDao().getByTransferGroupId(
+      database,
+      userId: 'user-a',
+      transferGroupId: 'transfer-group',
+    );
+    expect(localPair.every((transaction) => transaction.deletedAt != null),
+        isTrue);
+    expect(
+        localPair
+            .every((transaction) => transaction.syncStatus.name == 'synced'),
+        isTrue);
+    expect(
+      (await database.query('sync_queue')).single['status'],
+      'failed_permanent',
+    );
+    expect(
+      (await WalletDao().getWalletById(database, 'wallet-source'))!
+          .balanceCentavos,
+      1000,
+    );
+  });
+
+  test('keeps incomplete remote transfer snapshots visible but unresolved',
+      () async {
+    await seedTransferDeleteConflict(remoteLegCount: 1);
+
+    final conflict =
+        (await transactionRepository.loadOpenConflicts('user-a')).single;
+    expect(conflict.isTransferPair, isTrue);
+    expect(conflict.canResolve, isFalse);
+    expect(conflict.remoteTransferTransactions, isEmpty);
+
+    await expectLater(
+      transactionRepository.resolveConflict(
+        userId: 'user-a',
+        mutationId: 'transfer-delete-mutation',
+        keepLocal: false,
+      ),
+      throwsA(isA<ValidationException>()),
+    );
+    expect(
+      (await database.query('sync_conflicts')).single['status'],
+      'open',
+    );
+    expect(
+      (await WalletDao().getWalletById(database, 'wallet-source'))!
+          .balanceCentavos,
+      1000,
     );
   });
 

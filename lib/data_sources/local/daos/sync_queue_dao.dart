@@ -141,7 +141,7 @@ class SyncQueueDao {
              q.retry_count, q.last_error
       FROM sync_conflicts c
       INNER JOIN sync_queue q ON q.id = c.client_mutation_id
-      WHERE c.entity_type = 'transaction'
+      WHERE c.entity_type IN ('transaction', 'transfer_pair')
         AND c.status = 'open'
       ORDER BY c.created_at ASC
     ''');
@@ -192,6 +192,30 @@ class SyncQueueDao {
     );
     if (updated != 1) {
       throw StateError('The conflicted mutation is no longer available.');
+    }
+  }
+
+  Future<void> requeueResolvedTransferDelete(
+    DatabaseExecutor db, {
+    required String mutationId,
+    required String payloadJson,
+    required int baseVersion,
+  }) async {
+    final updated = await db.update(
+      'sync_queue',
+      {
+        'payload_json': payloadJson,
+        'base_version': baseVersion,
+        'retry_count': 0,
+        'next_retry_at': null,
+        'last_error': null,
+        'status': 'queued',
+      },
+      where: "id = ? AND status = 'failed_permanent'",
+      whereArgs: [mutationId],
+    );
+    if (updated != 1) {
+      throw StateError('The conflicted transfer is no longer available.');
     }
   }
 

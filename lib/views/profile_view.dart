@@ -59,12 +59,24 @@ class _ProfileViewState extends State<ProfileView> {
     TransactionConflictModel conflict, {
     required bool keepLocal,
   }) async {
-    final title = keepLocal ? 'Keep this transaction?' : 'Use server version?';
-    final content = keepLocal
-        ? 'Your version will be retried against server version ${conflict.remoteVersion}. The server must confirm it before it is synchronized.'
-        : conflict.remoteTransaction == null
-            ? 'No transaction exists on the server. Choosing this removes the local transaction and reverses its wallet effect. Both saved snapshots are retained.'
-            : 'The local transaction will be replaced by the latest server version, and wallet totals will be adjusted. Both saved snapshots are retained.';
+    final title = conflict.isTransferPair
+        ? keepLocal
+            ? 'Keep the local transfer deletion?'
+            : 'Use the server transfer pair?'
+        : keepLocal
+            ? 'Keep this transaction?'
+            : 'Use server version?';
+    final content = conflict.isTransferPair
+        ? keepLocal
+            ? conflict.remoteTransferIsDeleted
+                ? 'Both server transfer legs are already deleted. The local pair will be marked synchronized without retrying a one-sided change.'
+                : 'The paired deletion will be retried using the latest version of both server legs. The server must confirm it before it is synchronized.'
+            : 'Both local transfer legs will be replaced together by the server pair, and both wallet totals will be adjusted in one local transaction. Both snapshots are retained.'
+        : keepLocal
+            ? 'Your version will be retried against server version ${conflict.remoteVersion}. The server must confirm it before it is synchronized.'
+            : conflict.remoteTransaction == null
+                ? 'No transaction exists on the server. Choosing this removes the local transaction and reverses its wallet effect. Both saved snapshots are retained.'
+                : 'The local transaction will be replaced by the latest server version, and wallet totals will be adjusted. Both saved snapshots are retained.';
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(

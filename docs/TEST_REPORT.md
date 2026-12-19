@@ -7,9 +7,9 @@
 
 ## Final verification
 
-- Full `flutter test`: passed (55 tests), including file-backed acknowledgement-state, transaction repository/controller, and edit-flow widget tests.
+- Full `flutter test`: passed (61 tests), including atomic paired-transfer conflict resolution and UI coverage.
 - `flutter analyze`: 56 info-level diagnostics; zero warnings and zero errors. The command exits nonzero because the repository reports info diagnostics.
-- `git diff --check`: passed (exit code 0; Git printed line-ending conversion warnings for existing LF files on this Windows worktree).
+- `git diff --check`: passed (exit code 0).
 - `flutter build apk --debug`: passed; output at `build/app/outputs/flutter-apk/app-debug.apk`.
 - PostgreSQL/Supabase integration tests: not run; migrations were not applied.
 - SQLCipher device restart/install tests: not run; no Android device or emulator is connected.
@@ -17,5 +17,7 @@
 ## Notes
 
 The SQLite restart tests use `sqflite_common_ffi` with a temporary local database file. They prove persistence and DAO/repository behavior on SQLite, not SQLCipher encryption or Supabase/PostgreSQL behavior.
+
+Paired-transfer conflict tests use file-backed local SQLite and fixtures. They do not validate PostgreSQL migration execution, server-side locking/version behavior, RLS policies, or simultaneous device edits.
 
 The full test suite is local-only. It does not validate production SQLCipher key storage, PostgreSQL migration execution, RLS policies, server-side conflict handling, or real network timeout-after-acceptance behavior.
