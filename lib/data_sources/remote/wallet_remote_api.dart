@@ -1,17 +1,27 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../models/wallet_model.dart';
+import 'remote_pagination.dart';
 import 'supabase_client_provider.dart';
 
 class WalletRemoteApi {
   SupabaseClient get _client => SupabaseClientProvider.client;
 
-  Future<List<WalletModel>> fetchDelta({String? sinceIsoUtc}) async {
-    var query = _client.from('wallets').select();
-    if (sinceIsoUtc != null && sinceIsoUtc.isNotEmpty) {
-      query = query.gt('updated_at', sinceIsoUtc);
-    }
-    final rows = await query.order('sort_order', ascending: true);
+  Future<List<WalletModel>> fetchDelta({
+    String? sinceIsoUtc,
+    required String throughIsoUtc,
+  }) async {
+    final rows = await RemotePagination.fetchAllRows((afterId) async {
+      var query = _client.from('wallets').select();
+      if (sinceIsoUtc != null && sinceIsoUtc.isNotEmpty) {
+        query = query.gt('updated_at', sinceIsoUtc);
+      }
+      query = query.lte('updated_at', throughIsoUtc);
+      if (afterId != null) query = query.gt('id', afterId);
+      return query
+          .order('id', ascending: true)
+          .range(0, RemotePagination.pageSize - 1);
+    });
     return rows.map(WalletModel.fromJson).toList();
   }
 

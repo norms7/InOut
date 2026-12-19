@@ -34,7 +34,11 @@ class AuthController extends ChangeNotifier {
   String? get errorMessage => _errorMessage;
   bool get requiresReauth => _requiresReauth;
   bool get isOfflineSession => _isOfflineSession;
-  bool get isCloudConfigured => EnvConfig.isConfigured && _authRepository != null;
+  bool get isCloudConfigured =>
+      EnvConfig.isConfigured && _authRepository != null;
+  String get _cloudUnavailableMessage => EnvConfig.isConfigured
+      ? 'Cloud authentication is unavailable in this application build.'
+      : EnvConfig.configurationError;
 
   void clearError() {
     if (_errorMessage == null) return;
@@ -97,8 +101,9 @@ class AuthController extends ChangeNotifier {
 
     final repo = _authRepository;
     if (!EnvConfig.isConfigured || repo == null) {
-      _financeController.login(email, name: fullName);
-      return true;
+      _errorMessage = _cloudUnavailableMessage;
+      notifyListeners();
+      return false;
     }
 
     _isBusy = true;
@@ -140,8 +145,9 @@ class AuthController extends ChangeNotifier {
 
     final repo = _authRepository;
     if (!EnvConfig.isConfigured || repo == null) {
-      _financeController.login(email);
-      return true;
+      _errorMessage = _cloudUnavailableMessage;
+      notifyListeners();
+      return false;
     }
 
     _isBusy = true;
@@ -177,7 +183,9 @@ class AuthController extends ChangeNotifier {
     }
     final repo = _authRepository;
     if (!EnvConfig.isConfigured || repo == null) {
-      return true;
+      _errorMessage = _cloudUnavailableMessage;
+      notifyListeners();
+      return false;
     }
 
     _isBusy = true;

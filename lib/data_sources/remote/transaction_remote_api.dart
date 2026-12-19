@@ -1,6 +1,7 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../models/transaction_model.dart';
+import 'remote_pagination.dart';
 import 'supabase_client_provider.dart';
 
 class TransactionRemoteApi {
@@ -8,15 +9,20 @@ class TransactionRemoteApi {
 
   Future<List<TransactionModel>> fetchDelta({
     String? sinceIsoUtc,
+    required String throughIsoUtc,
     Map<String, String> categoryNameById = const {},
   }) async {
-    var query = _client.from('transactions').select();
-    if (sinceIsoUtc != null && sinceIsoUtc.isNotEmpty) {
-      query = query.gt('updated_at', sinceIsoUtc);
-    }
-    final rows = await query
-        .order('tx_date', ascending: false)
-        .order('occurred_at', ascending: false);
+    final rows = await RemotePagination.fetchAllRows((afterId) async {
+      var query = _client.from('transactions').select();
+      if (sinceIsoUtc != null && sinceIsoUtc.isNotEmpty) {
+        query = query.gt('updated_at', sinceIsoUtc);
+      }
+      query = query.lte('updated_at', throughIsoUtc);
+      if (afterId != null) query = query.gt('id', afterId);
+      return query
+          .order('id', ascending: true)
+          .range(0, RemotePagination.pageSize - 1);
+    });
 
     return rows
         .map(

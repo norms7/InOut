@@ -1,6 +1,6 @@
 # InOut Development Roadmap
 
-## Current Milestone: Local Reliability Before Staging
+## Current Milestone: Supabase Integration Preparation
 
 | Priority | Work | Status |
 |---|---|---|
@@ -11,7 +11,11 @@
 | P1 | SQLCipher restart/replay on an Android device | Blocked: no Android device or emulator is available in this environment |
 | P1 | Timeout-after-server-acceptance and simultaneous multi-device tests | Blocked: requires an isolated, approved staging backend |
 | P1 | Conflict-resolution interface | Implemented locally for transactions and atomic transfer pairs; staging behavior remains unverified |
-| P1 | PostgreSQL/RLS validation of both prepared migrations | Blocked pending approved staging project identity and authorization |
+| P1 | Migration/RPC/RLS behavior on isolated PostgreSQL | Implemented and exercised locally; Supabase-specific behavior remains unverified |
+| P0 | Explicit Supabase client-key validation and fail-closed auth configuration | Implemented; targeted Flutter tests pass |
+| P1 | Server-bounded, stable paginated delta pulls | Implemented locally; pagination/watermark tests pass |
+| P1 | Authenticated RLS/grant and ledger-write guard migration | Prepared; executed on isolated PostgreSQL 18, not on Supabase |
+| P1 | Actual Supabase Auth/Data API/RPC staging validation | Blocked pending approved staging project reference and explicit authorization |
 | P2 | Android install/runtime validation | Not Started; no Android device/emulator is connected |
 | P2 | Release APK and release-security evidence | Not Started; staging and device validation remain prerequisites |
 
@@ -28,6 +32,6 @@
 
 ## Next Eligible Work
 
-1. Validate pair-conflict and migration behavior against PostgreSQL only after receiving an approved staging project reference.
-2. Run SQLCipher close/reopen and APK install/core-flow checks on a supported Android device or emulator.
-3. Validate timeout replay, RLS, and simultaneous multi-device edits in approved staging.
+1. Obtain explicit approval and the project reference for a dedicated staging Supabase project before any remote connection or migration.
+2. Validate signup, CRUD, outbox retry, RLS, transfer RPCs, pagination, and multi-device conflicts in that staging project.
+3. Run SQLCipher close/reopen and APK install/core-flow checks on a supported Android device or emulator.

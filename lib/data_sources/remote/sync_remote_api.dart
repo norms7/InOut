@@ -15,6 +15,27 @@ class SyncRemoteApi {
     return Map<String, dynamic>.from(res as Map);
   }
 
+  Future<String> fetchServerTimeUtc() async {
+    final response = await syncBatch(const []);
+    return parseServerTimeUtc(response);
+  }
+
+  static String parseServerTimeUtc(Map<String, dynamic> response) {
+    final value = response['server_time'];
+    if (value is! String) {
+      throw const FormatException(
+        'The sync response did not include a server watermark.',
+      );
+    }
+    final parsed = DateTime.tryParse(value);
+    if (parsed == null || !parsed.isUtc) {
+      throw const FormatException(
+        'The sync response included an invalid server watermark.',
+      );
+    }
+    return parsed.toUtc().toIso8601String();
+  }
+
   Future<Map<String, dynamic>> exportUserData() async {
     final response = await _client.functions.invoke(
       'export-user-data',
