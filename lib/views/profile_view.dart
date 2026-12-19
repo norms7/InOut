@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 
 import '../controllers/app_scope.dart';
+import '../controllers/finance_controller.dart';
 import '../controllers/navigation_controller.dart';
+import '../models/transaction_conflict_model.dart';
 import '../theme/app_theme.dart';
+import '../widgets/transaction_conflict_card.dart';
 
-enum _SettingsPanel { account, security, help }
+enum _SettingsPanel { account, security, help, conflicts }
 
 class ProfileView extends StatefulWidget {
   const ProfileView({super.key});
@@ -19,6 +22,8 @@ class _ProfileViewState extends State<ProfileView> {
   late TextEditingController _emailController;
   bool _initialized = false;
   String? _savedNotice;
+  Future<List<TransactionConflictModel>>? _conflictsFuture;
+  String? _resolvingMutationId;
 
   @override
   void didChangeDependencies() {
@@ -38,10 +43,133 @@ class _ProfileViewState extends State<ProfileView> {
   }
 
   void _togglePanel(_SettingsPanel panel) {
+    final opening = _openPanel != panel;
     setState(() {
       _openPanel = _openPanel == panel ? null : panel;
       _savedNotice = null;
     });
+    if (opening && panel == _SettingsPanel.conflicts) {
+      _conflictsFuture =
+          AppScope.of(context).finance.loadOpenTransactionConflicts();
+    }
+  }
+
+  Future<void> _resolveConflict(
+    FinanceController finance,
+    TransactionConflictModel conflict, {
+    required bool keepLocal,
+  }) async {
+    final title = conflict.isTransferPair
+        ? keepLocal
+            ? 'Keep the local transfer deletion?'
+            : 'Use the server transfer pair?'
+        : keepLocal
+            ? 'Keep this transaction?'
+            : 'Use server version?';
+    final content = conflict.isTransferPair
+        ? keepLocal
+            ? conflict.remoteTransferIsDeleted
+                ? 'Both server transfer legs are already deleted. The local pair will be marked synchronized without retrying a one-sided change.'
+                : 'The paired deletion will be retried using the latest version of both server legs. The server must confirm it before it is synchronized.'
+            : 'Both local transfer legs will be replaced together by the server pair, and both wallet totals will be adjusted in one local transaction. Both snapshots are retained.'
+        : keepLocal
+            ? 'Your version will be retried against server version ${conflict.remoteVersion}. The server must confirm it before it is synchronized.'
+            : conflict.remoteTransaction == null
+                ? 'No transaction exists on the server. Choosing this removes the local transaction and reverses its wallet effect. Both saved snapshots are retained.'
+                : 'The local transaction will be replaced by the latest server version, and wallet totals will be adjusted. Both saved snapshots are retained.';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(title),
+        content: Text(content),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Confirm'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _resolvingMutationId = conflict.mutationId);
+    try {
+      await finance.resolveTransactionConflict(
+        mutationId: conflict.mutationId,
+        keepLocal: keepLocal,
+      );
+      _conflictsFuture = finance.loadOpenTransactionConflicts();
+      if (mounted) setState(() {});
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Conflict was not changed: $error')),
+      );
+    } finally {
+      if (mounted) setState(() => _resolvingMutationId = null);
+    }
+  }
+
+  Widget _buildConflictsPanel(FinanceController finance) {
+    final future = _conflictsFuture;
+    if (future == null) {
+      return const Text('Open this panel to load saved transaction conflicts.');
+    }
+    return FutureBuilder<List<TransactionConflictModel>>(
+      future: future,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(
+            child: Padding(
+              padding: EdgeInsets.all(16),
+              child: CircularProgressIndicator(),
+            ),
+          );
+        }
+        if (snapshot.hasError) {
+          return const Text('Saved conflicts could not be loaded.');
+        }
+        final conflicts = snapshot.data ?? const [];
+        if (conflicts.isEmpty) {
+          return Text(
+            'No unresolved transaction conflicts.',
+            style: TextStyle(color: AppColors.onSurfaceVariant),
+          );
+        }
+        return Column(
+          children: [
+            Text(
+              'Choose which version to keep. Your choice is saved locally; a local version is not considered synchronized until the server confirms it.',
+              style: TextStyle(
+                fontSize: 12,
+                color: AppColors.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 10),
+            for (final conflict in conflicts)
+              TransactionConflictCard(
+                conflict: conflict,
+                wallets: finance.wallets,
+                resolving: _resolvingMutationId == conflict.mutationId,
+                onKeepLocal: () => _resolveConflict(
+                  finance,
+                  conflict,
+                  keepLocal: true,
+                ),
+                onUseRemote: () => _resolveConflict(
+                  finance,
+                  conflict,
+                  keepLocal: false,
+                ),
+              ),
+          ],
+        );
+      },
+    );
   }
 
   void _saveAccount() {
@@ -147,6 +275,14 @@ class _ProfileViewState extends State<ProfileView> {
                 onTap: () => nav.navigate(AppRoute.wallets),
               ),
               const Divider(height: 1),
+              _SettingsRow(
+                icon: Icons.sync_problem_outlined,
+                iconBg: AppColors.surfaceContainer,
+                title: 'Transaction Conflicts',
+                expanded: _openPanel == _SettingsPanel.conflicts,
+                onTap: () => _togglePanel(_SettingsPanel.conflicts),
+              ),
+              const Divider(height: 1),
               ListTile(
                 onTap: () =>
                     finance.updateSettings(darkMode: !settings.darkMode),
@@ -174,7 +310,9 @@ class _ProfileViewState extends State<ProfileView> {
                   ),
                 ),
                 subtitle: Text(
-                  settings.darkMode ? 'Dark theme active' : 'Light theme active',
+                  settings.darkMode
+                      ? 'Dark theme active'
+                      : 'Light theme active',
                   style: TextStyle(
                     fontSize: 12,
                     color: AppColors.onSurfaceVariant,
@@ -470,6 +608,15 @@ class _ProfileViewState extends State<ProfileView> {
                         ],
                       ],
                     ),
+                  ),
+                ),
+              _SettingsPanel.conflicts => Padding(
+                  key: const ValueKey('panel_conflicts'),
+                  padding: const EdgeInsets.only(top: 16),
+                  child: _PanelContainer(
+                    title: 'Transaction Conflicts',
+                    onClose: () => setState(() => _openPanel = null),
+                    child: _buildConflictsPanel(finance),
                   ),
                 ),
               null => const SizedBox.shrink(key: ValueKey('panel_none')),

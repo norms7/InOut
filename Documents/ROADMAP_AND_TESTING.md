@@ -54,11 +54,11 @@
 
 ### Phase 7 — Offline CRUD Operations
 - **Objectives:** Guarantee transaction-safe offline mutations and outbox queuing.
-- **Tasks:** Wrap every create/edit/delete/transfer in SQLite ACID transactions that update records, recompute wallet balances, and enqueue `sync_queue` entries atomically.
+- **Tasks:** Wrap transaction create/edit/delete, paired transfers, and wallet changes in SQLite ACID transactions that update records, maintain integer-centavo wallet balances, and enqueue `sync_queue` entries atomically.
 - **Files:** `lib/repositories/*.dart`, `lib/data_sources/local/daos/*.dart`.
 - **Expected Output:** Zero-latency offline CRUD across restarts.
 - **Dependencies:** Phase 6.
-- **Checklist:** [ ] Airplane mode expense, transfer, wallet, and budget CRUD persist across restarts.
+- **Checklist:** [ ] Verify on-device SQLCipher restart for supported expense, transfer, wallet, and budget operations.
 
 ### Phase 8 — Synchronization Engine
 - **Objectives:** Deliver reliable background two-way sync and conflict resolution.
@@ -67,6 +67,13 @@
 - **Expected Output:** Offline queues flush automatically; multi-device edits converge cleanly.
 - **Dependencies:** Phase 5, 7.
 - **Checklist:** [ ] Mid-sync timeout recovery idempotent · [ ] Multi-device offline spends combine accurately.
+
+### Current Local-Reliability Update
+
+- File-backed SQLite tests now cover in-flight recovery after close/reopen, retained retry timing and IDs, duplicate mutation IDs, acknowledgement handling, conflict snapshots, one-cent amounts, insufficient-balance rejection, stable-ID transfer replay, atomic paired transfer deletion, and transaction editing.
+- Paired transfer deletion and wallet guards are implemented locally. The forward-only migration `supabase/migrations/20261219120000_paired_transfer_integrity.sql` has not been applied or tested against PostgreSQL.
+- The FFI backend is plain SQLite; it does not verify SQLCipher encryption or Android backup behavior on a device.
+- The UI supports explicit local/server resolution for single-transaction conflicts; linked-transfer conflicts remain blocked from one-leg resolution. Timeout-after-server-acceptance, multi-device conflict tests, RLS tests, and approved staging validation remain incomplete.
 
 ### Phase 9 — Security & Error Handling
 - **Objectives:** Harden device storage, logs, offline auth edges, and RA 10173 privacy rights.

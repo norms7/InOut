@@ -9,7 +9,7 @@ class SyncRemoteApi {
     List<Map<String, dynamic>> mutations,
   ) async {
     final res = await _client.rpc(
-      'rpc_sync_batch',
+      'rpc_sync_batch_v2',
       params: {'p_mutations': mutations},
     );
     return Map<String, dynamic>.from(res as Map);

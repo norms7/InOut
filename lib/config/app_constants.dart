@@ -1,7 +1,7 @@
 class AppConstants {
   AppConstants._();
 
-  static const int localDbSchemaVersion = 1;
+  static const int localDbSchemaVersion = 2;
   static const int offlineGraceDays = 14;
   static const int minBudgetLimitCentavos = 50000; // ₱500.00
   static const int syncBatchSize = 50;

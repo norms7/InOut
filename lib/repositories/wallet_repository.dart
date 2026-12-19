@@ -63,11 +63,31 @@ class WalletRepository {
     final nowIso = DateTime.now().toUtc().toIso8601String();
 
     await db.transaction((txn) async {
+      final wallet = await _walletDao.getWalletById(txn, walletId);
+      if (wallet == null ||
+          wallet.deletedAt != null ||
+          wallet.userId != userId) {
+        throw const ValidationException('Selected wallet could not be found.');
+      }
       final active = await _walletDao.getActiveWallets(txn, userId);
       if (active.length <= 1) {
         throw const ValidationException(
           'You must keep at least one active wallet.',
           code: 'last_wallet',
+        );
+      }
+      final activeTransferLegs = await txn.query(
+        'transactions',
+        columns: ['id'],
+        where: 'wallet_id = ? AND user_id = ? '
+            'AND transfer_group_id IS NOT NULL AND deleted_at IS NULL',
+        whereArgs: [walletId, userId],
+        limit: 1,
+      );
+      if (activeTransferLegs.isNotEmpty) {
+        throw const ValidationException(
+          'Delete paired transfers before deleting this wallet.',
+          code: 'wallet_has_transfers',
         );
       }
       await _walletDao.softDeleteWalletAndTransactions(

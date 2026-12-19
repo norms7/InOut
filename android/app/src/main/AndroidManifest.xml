@@ -2,7 +2,10 @@
     <application
         android:label="expensetracker"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules">
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -31,8 +34,6 @@
             android:name="flutterEmbedding"
             android:value="2" />
     </application>
-        android:allowBackup="false"
-        android:fullBackupContent="false"
     <queries>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>

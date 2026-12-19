@@ -20,11 +20,13 @@ class NavigationController extends ChangeNotifier {
   String _selectedWalletId = 'gcash';
   TransactionType _addTxInitialType = TransactionType.expense;
   String _addTxInitialWalletId = 'gcash';
+  TransactionModel? _transactionToEdit;
 
   AppRoute get currentRoute => _currentRoute;
   String get selectedWalletId => _selectedWalletId;
   TransactionType get addTxInitialType => _addTxInitialType;
   String get addTxInitialWalletId => _addTxInitialWalletId;
+  TransactionModel? get transactionToEdit => _transactionToEdit;
 
   int get activeTabIndex {
     switch (_currentRoute) {
@@ -52,6 +54,7 @@ class NavigationController extends ChangeNotifier {
     AppRoute route, {
     String? walletId,
     TransactionType? txType,
+    TransactionModel? transactionToEdit,
   }) {
     if (walletId != null) {
       _selectedWalletId = walletId;
@@ -59,6 +62,15 @@ class NavigationController extends ChangeNotifier {
     }
     if (txType != null) {
       _addTxInitialType = txType;
+    }
+    if (route == AppRoute.addTransaction) {
+      _transactionToEdit = transactionToEdit;
+      if (transactionToEdit != null) {
+        _addTxInitialWalletId = transactionToEdit.walletId;
+        _addTxInitialType = transactionToEdit.type;
+      }
+    } else {
+      _transactionToEdit = null;
     }
     _currentRoute = route;
     notifyListeners();

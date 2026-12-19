@@ -2,13 +2,15 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-import '../core/money/money.dart';
+import '../core/errors/app_exception.dart';
 import '../core/security/biometric_pin_service.dart';
+import '../core/security/log_sanitizer.dart';
 import '../core/security/secure_storage_service.dart';
 import '../core/utils/uuid_generator.dart';
 import '../data/seed_data.dart';
 import '../data_sources/local/local_database_manager.dart';
 import '../models/budget_category_model.dart';
+import '../models/transaction_conflict_model.dart';
 import '../models/transaction_model.dart';
 import '../models/user_model.dart';
 import '../models/wallet_model.dart';
@@ -18,6 +20,12 @@ import '../repositories/transaction_repository.dart';
 import '../repositories/wallet_repository.dart';
 import '../services/analytics_aggregation_service.dart';
 import '../services/seed_bootstrap_service.dart';
+
+class _FinanceWalletEffect {
+  int balance = 0;
+  int received = 0;
+  int spent = 0;
+}
 
 class FinanceController extends ChangeNotifier {
   final LocalDatabaseManager? _dbManager;
@@ -38,11 +46,9 @@ class FinanceController extends ChangeNotifier {
   bool _hideBalance = false;
   UserProfileModel _user = SeedData.initialUser;
   UserSettingsModel _settings = SeedData.initialSettings;
-  List<WalletModel> _wallets = List.of(SeedData.initialWallets);
-  List<TransactionModel> _transactions = List.of(SeedData.initialTransactions);
-  List<BudgetCategoryModel> _budgetCategories = List.of(
-    SeedData.initialBudgetCategories,
-  );
+  List<WalletModel> _wallets = [];
+  List<TransactionModel> _transactions = [];
+  List<BudgetCategoryModel> _budgetCategories = [];
 
   FinanceController({
     LocalDatabaseManager? dbManager,
@@ -70,6 +76,7 @@ class FinanceController extends ChangeNotifier {
       _dbManager != null &&
       _dbManager.isOpen &&
       _activeUserId != null &&
+      _dbManager.activeUserId == _activeUserId &&
       _profileRepo != null &&
       _walletRepo != null &&
       _budgetRepo != null &&
@@ -98,15 +105,15 @@ class FinanceController extends ChangeNotifier {
   List<BudgetCategoryModel> get budgetCategories =>
       List.unmodifiable(_budgetCategories);
 
-  double get totalBalance =>
-      _wallets.fold(0, (sum, wallet) => sum + wallet.balance);
+  int get totalBalanceCentavos =>
+      _wallets.fold(0, (sum, wallet) => sum + wallet.balanceCentavos);
 
-  Map<String, double> get categorySpentMap {
+  Map<String, int> get categorySpentMap {
     if (_useDatabase) {
       final period = _currentPeriodMonth;
       final activeCategories = _budgetCategories.map((b) => b.category).toSet();
-      final map = <String, double>{
-        for (final bc in _budgetCategories) bc.category: 0.0,
+      final map = <String, int>{
+        for (final bc in _budgetCategories) bc.category: 0,
       };
       for (final tx in _transactions) {
         if (tx.deletedAt == null &&
@@ -122,21 +129,19 @@ class FinanceController extends ChangeNotifier {
                       ? _budgetCategories.first.category
                       : null));
           if (cat != null && map.containsKey(cat)) {
-            map[cat] = map[cat]! + tx.amount;
+            map[cat] = map[cat]! + tx.amountCentavos;
           }
         }
       }
       return map;
     }
 
-    final seedIdsRemaining = _transactions
-        .where((t) => t.isSeed)
-        .map((t) => t.id)
-        .toSet();
+    final seedIdsRemaining =
+        _transactions.where((t) => t.isSeed).map((t) => t.id).toSet();
     final activeCategories = _budgetCategories.map((b) => b.category).toSet();
 
-    final map = <String, double>{
-      for (final bc in _budgetCategories) bc.category: bc.baselineSpent,
+    final map = <String, int>{
+      for (final bc in _budgetCategories) bc.category: bc.baselineSpentCentavos,
     };
 
     for (final seed in SeedData.initialTransactions) {
@@ -148,7 +153,8 @@ class FinanceController extends ChangeNotifier {
         final cat =
             activeCategories.contains(seed.category) ? seed.category : fallback;
         if (map.containsKey(cat)) {
-          map[cat] = (map[cat]! - seed.amount).clamp(0, double.infinity);
+          final remaining = map[cat]! - seed.amountCentavos;
+          map[cat] = remaining < 0 ? 0 : remaining;
         }
       }
     }
@@ -166,7 +172,7 @@ class FinanceController extends ChangeNotifier {
                     ? _budgetCategories.first.category
                     : null));
         if (cat != null && map.containsKey(cat)) {
-          map[cat] = map[cat]! + tx.amount;
+          map[cat] = map[cat]! + tx.amountCentavos;
         }
       }
     }
@@ -174,50 +180,54 @@ class FinanceController extends ChangeNotifier {
     return map;
   }
 
-  double get totalBudgetLimit =>
-      _budgetCategories.fold(0, (sum, item) => sum + item.limit);
+  int get totalBudgetLimitCentavos =>
+      _budgetCategories.fold(0, (sum, item) => sum + item.limitCentavos);
 
-  double get totalBudgetSpent =>
+  int get totalBudgetSpentCentavos =>
       categorySpentMap.values.fold(0, (sum, value) => sum + value);
 
-  double get remainingBudget => totalBudgetLimit - totalBudgetSpent;
+  int get remainingBudgetCentavos =>
+      totalBudgetLimitCentavos - totalBudgetSpentCentavos;
 
   int get budgetUsagePercent {
-    if (totalBudgetLimit <= 0) return 0;
-    return ((totalBudgetSpent / totalBudgetLimit) * 100).round();
+    if (totalBudgetLimitCentavos <= 0) return 0;
+    return ((totalBudgetSpentCentavos / totalBudgetLimitCentavos) * 100)
+        .round();
   }
 
-  double get userAddedIncome {
+  int get userAddedIncomeCentavos {
     if (_useDatabase) {
-      return Money.toMajorDouble(
-        _analytics.summarize(_transactions).incomeCentavos,
-      );
+      return _analytics.summarize(_transactions).incomeCentavos;
     }
     return _transactions
         .where((t) =>
             !t.isSeed &&
             t.type == TransactionType.income &&
             t.category != 'Transfer')
-        .fold(0, (sum, t) => sum + t.amount);
+        .fold(0, (sum, t) => sum + t.amountCentavos);
   }
 
-  double get userAddedExpense {
+  int get userAddedExpenseCentavos {
     if (_useDatabase) {
-      return Money.toMajorDouble(
-        _analytics.summarize(_transactions).expenseCentavos,
-      );
+      return _analytics.summarize(_transactions).expenseCentavos;
     }
     return _transactions
         .where((t) =>
             !t.isSeed &&
             t.type == TransactionType.expense &&
             t.category != 'Transfer')
-        .fold(0, (sum, t) => sum + t.amount);
+        .fold(0, (sum, t) => sum + t.amountCentavos);
   }
 
   Future<void> loadFromDatabase(String userId) async {
-    if (_dbManager == null || !_dbManager.isOpen) return;
-    _activeUserId = userId;
+    if (_dbManager == null || !_dbManager.isOpen) {
+      throw StateError('Cannot load finance data without an open database.');
+    }
+    if (_dbManager.activeUserId != userId) {
+      _clearAccountData();
+      throw StateError('The open local database does not belong to this user.');
+    }
+    _clearAccountData();
 
     final bioPref =
         await _secureStorage?.read(SecureStorageService.biometricEnabledKey);
@@ -244,7 +254,48 @@ class FinanceController extends ChangeNotifier {
     _wallets = _putCashFirst(wallets);
     _transactions = transactions;
     _budgetCategories = budgets;
+    _activeUserId = userId;
     _isAuthenticated = true;
+    notifyListeners();
+  }
+
+  Future<List<TransactionConflictModel>> loadOpenTransactionConflicts() {
+    final userId = _activeUserId;
+    if (!_useDatabase || userId == null || _txRepo == null) {
+      return Future.value(const []);
+    }
+    return _txRepo.loadOpenConflicts(userId);
+  }
+
+  Future<void> resolveTransactionConflict({
+    required String mutationId,
+    required bool keepLocal,
+  }) async {
+    final userId = _activeUserId;
+    if (!_useDatabase || userId == null || _txRepo == null) {
+      throw StateError('Transaction conflicts are unavailable.');
+    }
+    await _writeQueue;
+    await _txRepo.resolveConflict(
+      userId: userId,
+      mutationId: mutationId,
+      keepLocal: keepLocal,
+    );
+    await loadFromDatabase(userId);
+    if (keepLocal) {
+      await _onPersistedMutation?.call();
+    }
+  }
+
+  void _clearAccountData() {
+    _activeUserId = null;
+    _user = SeedData.initialUser;
+    _settings = SeedData.initialSettings;
+    _wallets = [];
+    _transactions = [];
+    _budgetCategories = [];
+    _hideBalance = false;
+    _isAuthenticated = false;
     notifyListeners();
   }
 
@@ -257,8 +308,11 @@ class FinanceController extends ChangeNotifier {
       if (_onPersistedMutation != null) {
         unawaited(_onPersistedMutation());
       }
-    }).catchError((Object _) {
-      // Errors surface via SyncController/repository logs without crashing UI state.
+    }).catchError((Object e) {
+      LogSanitizer.logSafe(
+        'FinanceController',
+        'Local database write failed (${e.runtimeType}).',
+      );
     });
   }
 
@@ -311,29 +365,37 @@ class FinanceController extends ChangeNotifier {
 
   TransactionModel addTransaction({
     required String title,
-    required double amount,
+    required int amountCentavos,
     required TransactionType type,
     required String category,
     required String walletId,
     required String date,
     String? notes,
   }) {
+    if (amountCentavos <= 0) {
+      throw const ValidationException('Amount must be greater than zero.');
+    }
+    final walletIndex = _wallets.indexWhere((wallet) => wallet.id == walletId);
+    if (walletIndex < 0) {
+      throw const ValidationException('Selected wallet could not be found.');
+    }
+    final wallet = _wallets[walletIndex];
+    if (type == TransactionType.expense &&
+        wallet.balanceCentavos < amountCentavos) {
+      throw const ValidationException('Insufficient wallet balance.');
+    }
+
     final now = DateTime.now();
     final hour12 = now.hour % 12 == 0 ? 12 : now.hour % 12;
     final minute = now.minute.toString().padLeft(2, '0');
     final period = now.hour >= 12 ? 'PM' : 'AM';
     final timeLabel = '$hour12:$minute $period';
-    final cleanAmount = amount.abs();
-    final amountCentavos = Money.fromDouble(cleanAmount);
-    final txId = _useDatabase
-        ? UuidGenerator.v4()
-        : 'tx-${now.microsecondsSinceEpoch}';
+    final txId = _useDatabase ? UuidGenerator.v4() : UuidGenerator.v4();
 
     final tx = TransactionModel(
       id: txId,
       userId: _activeUserId ?? '',
       title: title.trim(),
-      amount: Money.toMajorDouble(amountCentavos),
       amountCentavos: amountCentavos,
       type: type,
       category: category,
@@ -349,13 +411,13 @@ class FinanceController extends ChangeNotifier {
       if (w.id != walletId) return w;
       if (type == TransactionType.income) {
         return w.copyWith(
-          balance: w.balance + tx.amount,
-          totalReceived: w.totalReceived + tx.amount,
+          balanceCentavos: w.balanceCentavos + amountCentavos,
+          totalReceivedCentavos: w.totalReceivedCentavos + amountCentavos,
         );
       }
       return w.copyWith(
-        balance: (w.balance - tx.amount).clamp(0, double.infinity),
-        totalSpent: w.totalSpent + tx.amount,
+        balanceCentavos: w.balanceCentavos - amountCentavos,
+        totalSpentCentavos: w.totalSpentCentavos + amountCentavos,
       );
     }).toList();
 
@@ -384,27 +446,175 @@ class FinanceController extends ChangeNotifier {
     return tx;
   }
 
+  Future<TransactionModel> updateTransaction({
+    required String transactionId,
+    required String title,
+    required int amountCentavos,
+    required TransactionType type,
+    required String category,
+    required String walletId,
+    required String date,
+    String? notes,
+  }) async {
+    if (amountCentavos <= 0 || title.trim().isEmpty || date.trim().isEmpty) {
+      throw const ValidationException(
+        'Enter a valid amount, description, and date.',
+      );
+    }
+
+    final transactionIndex =
+        _transactions.indexWhere((item) => item.id == transactionId);
+    if (transactionIndex == -1) {
+      throw const ValidationException(
+        'This transaction is no longer available for editing.',
+      );
+    }
+    final current = _transactions[transactionIndex];
+    if (current.deletedAt != null) {
+      throw const ValidationException(
+        'This transaction is no longer available for editing.',
+      );
+    }
+    if (current.transferGroupId != null) {
+      throw const ValidationException(
+        'Linked transfer entries cannot be edited one at a time.',
+      );
+    }
+
+    if (_useDatabase) {
+      final userId = _activeUserId!;
+      await _writeQueue;
+      final updated = await _txRepo!.updateTransaction(
+        userId: userId,
+        transactionId: transactionId,
+        title: title,
+        amountCentavos: amountCentavos,
+        type: type,
+        categoryName: category,
+        walletId: walletId,
+        date: date,
+        notes: notes,
+      );
+      await loadFromDatabase(userId);
+      await _onPersistedMutation?.call();
+      return updated;
+    }
+
+    final cleanNotes = (notes?.trim().isEmpty ?? true) ? null : notes!.trim();
+    final updated = TransactionModel(
+      id: current.id,
+      userId: current.userId,
+      title: title.trim(),
+      amountCentavos: amountCentavos,
+      type: type,
+      category: category,
+      categoryId: current.categoryId,
+      walletId: walletId,
+      date: date,
+      timeLabel: current.timeLabel,
+      occurredAt: current.occurredAt,
+      notes: cleanNotes,
+      transferGroupId: null,
+      isSeed: current.isSeed,
+      createdAt: current.createdAt,
+      updatedAt: DateTime.now().toUtc().toIso8601String(),
+      syncStatus: current.syncStatus,
+      version: current.version + 1,
+    );
+    final walletIndex = _wallets.indexWhere((wallet) => wallet.id == walletId);
+    if (walletIndex == -1) {
+      throw const ValidationException('Selected wallet could not be found.');
+    }
+
+    final effects = <String, _FinanceWalletEffect>{};
+    void addEffect(TransactionModel transaction, int multiplier) {
+      final effect = effects.putIfAbsent(
+        transaction.walletId,
+        _FinanceWalletEffect.new,
+      );
+      final amount = multiplier * transaction.amountCentavos;
+      if (transaction.type == TransactionType.income) {
+        effect.balance += amount;
+        effect.received += amount;
+      } else {
+        effect.balance -= amount;
+        effect.spent += amount;
+      }
+    }
+
+    addEffect(current, -1);
+    addEffect(updated, 1);
+    _wallets = _wallets.map((wallet) {
+      final effect = effects[wallet.id];
+      if (effect == null) return wallet;
+      final balance = wallet.balanceCentavos + effect.balance;
+      final received = wallet.totalReceivedCentavos + effect.received;
+      final spent = wallet.totalSpentCentavos + effect.spent;
+      if (balance < 0 || received < 0 || spent < 0) {
+        throw const ValidationException(
+          'This transaction change would create an invalid wallet balance.',
+        );
+      }
+      return wallet.copyWith(
+        balanceCentavos: balance,
+        totalReceivedCentavos: received,
+        totalSpentCentavos: spent,
+      );
+    }).toList();
+    _transactions[transactionIndex] = updated;
+    notifyListeners();
+    return updated;
+  }
+
   void deleteTransaction(String id) {
     final index = _transactions.indexWhere((t) => t.id == id);
     if (index == -1) return;
     final target = _transactions[index];
-
-    _wallets = _wallets.map((w) {
-      if (w.id != target.walletId) return w;
-      if (target.type == TransactionType.income) {
-        return w.copyWith(
-          balance: (w.balance - target.amount).clamp(0, double.infinity),
-          totalReceived:
-              (w.totalReceived - target.amount).clamp(0, double.infinity),
-        );
+    final transactionsToDelete = target.transferGroupId == null
+        ? [target]
+        : _transactions
+            .where((t) => t.transferGroupId == target.transferGroupId)
+            .toList();
+    if (transactionsToDelete.length !=
+        (target.transferGroupId == null ? 1 : 2)) {
+      return;
+    }
+    if (target.transferGroupId != null) {
+      final outgoing = transactionsToDelete
+          .where((t) => t.type == TransactionType.expense)
+          .toList();
+      final incoming = transactionsToDelete
+          .where((t) => t.type == TransactionType.income)
+          .toList();
+      if (outgoing.length != 1 ||
+          incoming.length != 1 ||
+          outgoing.single.amountCentavos != incoming.single.amountCentavos ||
+          outgoing.single.walletId == incoming.single.walletId) {
+        return;
       }
-      return w.copyWith(
-        balance: w.balance + target.amount,
-        totalSpent: (w.totalSpent - target.amount).clamp(0, double.infinity),
-      );
-    }).toList();
+    }
 
-    _transactions = _transactions.where((t) => t.id != id).toList();
+    for (final transaction in transactionsToDelete) {
+      _wallets = _wallets.map((w) {
+        if (w.id != transaction.walletId) return w;
+        if (transaction.type == TransactionType.income) {
+          final received = w.totalReceivedCentavos - transaction.amountCentavos;
+          return w.copyWith(
+            balanceCentavos: w.balanceCentavos - transaction.amountCentavos,
+            totalReceivedCentavos: received < 0 ? 0 : received,
+          );
+        }
+        final spent = w.totalSpentCentavos - transaction.amountCentavos;
+        return w.copyWith(
+          balanceCentavos: w.balanceCentavos + transaction.amountCentavos,
+          totalSpentCentavos: spent < 0 ? 0 : spent,
+        );
+      }).toList();
+    }
+
+    final idsToDelete = transactionsToDelete.map((t) => t.id).toSet();
+    _transactions =
+        _transactions.where((t) => !idsToDelete.contains(t.id)).toList();
     notifyListeners();
 
     if (_useDatabase) {
@@ -420,17 +630,19 @@ class FinanceController extends ChangeNotifier {
   bool transferFunds({
     required String fromId,
     required String toId,
-    required double amount,
+    required int amountCentavos,
     String? note,
   }) {
-    if (fromId == toId || amount <= 0) return false;
+    if (fromId == toId || amountCentavos <= 0) return false;
     final source = _wallets
         .cast<WalletModel?>()
         .firstWhere((w) => w?.id == fromId, orElse: () => null);
     final dest = _wallets
         .cast<WalletModel?>()
         .firstWhere((w) => w?.id == toId, orElse: () => null);
-    if (source == null || dest == null || source.balance < amount) {
+    if (source == null ||
+        dest == null ||
+        source.balanceCentavos < amountCentavos) {
       return false;
     }
 
@@ -440,22 +652,14 @@ class FinanceController extends ChangeNotifier {
     final period = now.hour >= 12 ? 'PM' : 'AM';
     final timeLabel = '$hour12:$minute $period';
     final today = _useDatabase ? _todayIsoDate : '2026-12-03';
-    final amountCentavos = Money.fromDouble(amount);
-    final groupId = _useDatabase
-        ? UuidGenerator.v4()
-        : 'grp-${now.microsecondsSinceEpoch}';
-    final outTxId = _useDatabase
-        ? UuidGenerator.v4()
-        : 'tx-out-${now.microsecondsSinceEpoch}';
-    final inTxId = _useDatabase
-        ? UuidGenerator.v4()
-        : 'tx-in-${now.microsecondsSinceEpoch + 1}';
+    final groupId = _useDatabase ? UuidGenerator.v4() : UuidGenerator.v4();
+    final outTxId = _useDatabase ? UuidGenerator.v4() : UuidGenerator.v4();
+    final inTxId = _useDatabase ? UuidGenerator.v4() : UuidGenerator.v4();
 
     final outTx = TransactionModel(
       id: outTxId,
       userId: _activeUserId ?? '',
       title: 'Transfer to ${dest.shortName}',
-      amount: Money.toMajorDouble(amountCentavos),
       amountCentavos: amountCentavos,
       type: TransactionType.expense,
       category: 'Transfer',
@@ -472,7 +676,6 @@ class FinanceController extends ChangeNotifier {
       id: inTxId,
       userId: _activeUserId ?? '',
       title: 'Transfer from ${source.shortName}',
-      amount: Money.toMajorDouble(amountCentavos),
       amountCentavos: amountCentavos,
       type: TransactionType.income,
       category: 'Transfer',
@@ -488,14 +691,14 @@ class FinanceController extends ChangeNotifier {
     _wallets = _wallets.map((w) {
       if (w.id == fromId) {
         return w.copyWith(
-          balance: w.balance - amount,
-          totalSpent: w.totalSpent + amount,
+          balanceCentavos: w.balanceCentavos - amountCentavos,
+          totalSpentCentavos: w.totalSpentCentavos + amountCentavos,
         );
       }
       if (w.id == toId) {
         return w.copyWith(
-          balance: w.balance + amount,
-          totalReceived: w.totalReceived + amount,
+          balanceCentavos: w.balanceCentavos + amountCentavos,
+          totalReceivedCentavos: w.totalReceivedCentavos + amountCentavos,
         );
       }
       return w;
@@ -529,26 +732,21 @@ class FinanceController extends ChangeNotifier {
     required String accountMask,
     required String typeLabel,
     required String compactTypeLabel,
-    required double balance,
+    required int balanceCentavos,
     required WalletTheme theme,
   }) {
-    final safeBalance = balance.clamp(0, double.infinity).toDouble();
-    final balCentavos = Money.fromDouble(safeBalance);
+    final safeBalanceCentavos = balanceCentavos < 0 ? 0 : balanceCentavos;
     final wallet = WalletModel(
-      id: _useDatabase
-          ? UuidGenerator.v4()
-          : 'wallet-${DateTime.now().microsecondsSinceEpoch}',
+      id: UuidGenerator.v4(),
       userId: _activeUserId ?? '',
       name: name.trim(),
       shortName: shortName.trim().isEmpty ? name.trim() : shortName.trim(),
-      accountMask: accountMask.trim().isEmpty ? '•••• 0000' : accountMask.trim(),
+      accountMask:
+          accountMask.trim().isEmpty ? '•••• 0000' : accountMask.trim(),
       typeLabel: typeLabel,
       compactTypeLabel: compactTypeLabel,
-      balance: Money.toMajorDouble(balCentavos),
-      totalReceived: Money.toMajorDouble(balCentavos),
-      totalSpent: 0,
-      balanceCentavos: balCentavos,
-      totalReceivedCentavos: balCentavos,
+      balanceCentavos: safeBalanceCentavos,
+      totalReceivedCentavos: safeBalanceCentavos,
       totalSpentCentavos: 0,
       theme: theme,
       sortOrder: theme == WalletTheme.cash ? 0 : (_wallets.length + 1) * 10,
@@ -574,36 +772,39 @@ class FinanceController extends ChangeNotifier {
     return [...cash, ...others];
   }
 
-  void updateBudgetLimit(String category, double limit) {
-    final safeLimit = limit < 500 ? 500.0 : limit;
+  void updateBudgetLimit(String category, int limitCentavos) {
+    final safeLimitCentavos = limitCentavos < 50000 ? 50000 : limitCentavos;
     _budgetCategories = _budgetCategories
-        .map((b) => b.category == category ? b.copyWith(limit: safeLimit) : b)
+        .map((b) => b.category == category
+            ? b.copyWith(limitCentavos: safeLimitCentavos)
+            : b)
         .toList();
     notifyListeners();
 
     if (_useDatabase) {
       final period = _currentPeriodMonth;
-      final limitCentavos = Money.fromDouble(safeLimit);
       _enqueueDbWrite((userId) async {
         await _budgetRepo!.upsertBudgetLimit(
           userId: userId,
           categoryName: category,
           periodMonth: period,
-          limitCentavos: limitCentavos,
+          limitCentavos: safeLimitCentavos,
         );
       });
     }
   }
 
-  bool addExpenseCategory(String category, {double limit = 3000}) {
+  bool addExpenseCategory(
+    String category, {
+    int limitCentavos = 300000,
+  }) {
     final trimmed = category.trim();
     if (trimmed.isEmpty) return false;
     final exists = _budgetCategories
         .any((b) => b.category.toLowerCase() == trimmed.toLowerCase());
     if (exists) return false;
 
-    final safeLimit = limit < 500 ? 500.0 : limit;
-    final limitCentavos = Money.fromDouble(safeLimit);
+    final safeLimitCentavos = limitCentavos < 50000 ? 50000 : limitCentavos;
     final period = _currentPeriodMonth;
 
     _budgetCategories = [
@@ -613,9 +814,8 @@ class FinanceController extends ChangeNotifier {
         userId: _activeUserId ?? '',
         category: trimmed,
         periodMonth: period,
-        baselineSpent: 0,
-        limit: safeLimit,
-        limitCentavos: limitCentavos,
+        baselineSpentCentavos: 0,
+        limitCentavos: safeLimitCentavos,
       ),
     ];
     notifyListeners();
@@ -626,7 +826,7 @@ class FinanceController extends ChangeNotifier {
           userId: userId,
           categoryName: trimmed,
           periodMonth: period,
-          limitCentavos: limitCentavos,
+          limitCentavos: safeLimitCentavos,
         );
       });
     }
@@ -722,7 +922,8 @@ class FinanceController extends ChangeNotifier {
   }
 
   static String _computeInitials(String name) {
-    final parts = name.trim().split(RegExp(r'\s+')).where((e) => e.isNotEmpty).toList();
+    final parts =
+        name.trim().split(RegExp(r'\s+')).where((e) => e.isNotEmpty).toList();
     if (parts.length >= 2) {
       return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
     }

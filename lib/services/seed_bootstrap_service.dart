@@ -92,9 +92,6 @@ class SeedBootstrapService {
           accountMask: 'Physical PHP',
           typeLabel: 'On Hand',
           compactTypeLabel: 'Physical',
-          balance: 0,
-          totalReceived: 0,
-          totalSpent: 0,
           balanceCentavos: 0,
           totalReceivedCentavos: 0,
           totalSpentCentavos: 0,
@@ -161,8 +158,8 @@ class SeedBootstrapService {
               (b) => b.category == item.$1,
               orElse: () => BudgetCategoryModel(
                 category: item.$1,
-                baselineSpent: 0,
-                limit: 3000,
+                baselineSpentCentavos: 0,
+                limitCentavos: 300000,
               ),
             );
             final budget = BudgetCategoryModel(
@@ -171,8 +168,7 @@ class SeedBootstrapService {
               categoryId: cat.id,
               category: cat.name,
               periodMonth: month,
-              baselineSpent: 0,
-              limit: seedBudget.limit,
+              baselineSpentCentavos: 0,
               limitCentavos: seedBudget.limitCentavos,
               createdAt: nowIso,
               updatedAt: nowIso,

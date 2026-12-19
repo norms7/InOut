@@ -35,6 +35,16 @@ class AuthService {
         _connectivity = connectivity,
         _secureStorage = secureStorage;
 
+  static bool isOfflineSessionValid({
+    required DateTime? lastOnlineVerifiedAt,
+    required DateTime now,
+  }) {
+    if (lastOnlineVerifiedAt == null) return false;
+    final age = now.toUtc().difference(lastOnlineVerifiedAt.toUtc());
+    return !age.isNegative &&
+        age <= Duration(days: AppConstants.offlineGraceDays);
+  }
+
   Future<AuthSessionSnapshot?> checkExistingSession() async {
     if (!SupabaseClientProvider.isInitialized) return null;
 
@@ -43,20 +53,27 @@ class AuthService {
     if (lastUserId == null || lastUserId.isEmpty || session == null) {
       return null;
     }
+    if (session.user.id != lastUserId) {
+      return AuthSessionSnapshot(
+        userId: lastUserId,
+        email: session.user.email ?? '',
+        requiresReauth: true,
+      );
+    }
 
     final online = await _connectivity.hasInternetConnection();
     if (!online) {
       final lastVerified = await _secureStorage.getLastOnlineVerifiedAt();
-      if (lastVerified != null) {
-        final age = DateTime.now().toUtc().difference(lastVerified);
-        if (age.inDays > AppConstants.offlineGraceDays) {
-          return AuthSessionSnapshot(
-            userId: lastUserId,
-            email: session.user.email ?? '',
-            isOfflineSession: true,
-            requiresReauth: true,
-          );
-        }
+      if (!isOfflineSessionValid(
+        lastOnlineVerifiedAt: lastVerified,
+        now: DateTime.now().toUtc(),
+      )) {
+        return AuthSessionSnapshot(
+          userId: lastUserId,
+          email: session.user.email ?? '',
+          isOfflineSession: true,
+          requiresReauth: true,
+        );
       }
       return AuthSessionSnapshot(
         userId: lastUserId,

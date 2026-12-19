@@ -46,6 +46,14 @@ class WalletDao {
     if (existing != null && existing.syncStatus.name == 'pending') {
       return;
     }
+    final pendingTransactions = await db.rawQuery(
+      "SELECT 1 FROM transactions WHERE wallet_id = ? "
+      "AND sync_status = 'pending' LIMIT 1",
+      [remote.id],
+    );
+    if (pendingTransactions.isNotEmpty) {
+      return;
+    }
     await upsertWallet(db, remote);
   }
 

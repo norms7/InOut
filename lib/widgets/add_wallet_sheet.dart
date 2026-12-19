@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../controllers/app_scope.dart';
+import '../core/money/money.dart';
 import '../models/wallet_model.dart';
 import '../theme/app_theme.dart';
 
@@ -230,6 +231,16 @@ Future<void> showAddWalletSheet(BuildContext context) {
                   onPressed: () {
                     final name = nameController.text.trim();
                     if (name.isEmpty) return;
+                    final balanceCentavos =
+                        Money.tryParseMajorString(balanceController.text);
+                    if (balanceCentavos == null || balanceCentavos < 0) {
+                      ScaffoldMessenger.of(ctx).showSnackBar(
+                        const SnackBar(
+                          content: Text('Enter a valid non-negative balance.'),
+                        ),
+                      );
+                      return;
+                    }
                     final digits = digitsController.text
                         .replaceAll(RegExp(r'\D'), '');
                     final preset = _presets[selectedPreset];
@@ -241,7 +252,7 @@ Future<void> showAddWalletSheet(BuildContext context) {
                           : '•••• ${digits.isEmpty ? '1024' : digits}',
                       typeLabel: typeLabel,
                       compactTypeLabel: preset.compactTypeLabel,
-                      balance: double.tryParse(balanceController.text) ?? 0,
+                      balanceCentavos: balanceCentavos,
                       theme: preset.theme,
                     );
                     Navigator.of(ctx).pop();

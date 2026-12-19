@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../controllers/app_scope.dart';
+import '../core/money/money.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
 
@@ -88,7 +89,7 @@ Future<void> showTransferSheet(BuildContext context) {
                               (w) => DropdownMenuItem(
                                 value: w.id,
                                 child: Text(
-                                  '${w.shortName} (${Formatters.php(w.balance, decimals: 0)})',
+                                  '${w.shortName} (${Formatters.php(w.balanceCentavos, decimals: 0)})',
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
@@ -109,7 +110,7 @@ Future<void> showTransferSheet(BuildContext context) {
                               (w) => DropdownMenuItem(
                                 value: w.id,
                                 child: Text(
-                                  '${w.shortName} (${Formatters.php(w.balance, decimals: 0)})',
+                                  '${w.shortName} (${Formatters.php(w.balanceCentavos, decimals: 0)})',
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
@@ -161,14 +162,15 @@ Future<void> showTransferSheet(BuildContext context) {
                 const SizedBox(height: 16),
                 FilledButton(
                   onPressed: () {
-                    final parsed = double.tryParse(amountController.text) ?? 0;
+                    final parsedCentavos =
+                        Money.tryParseMajorString(amountController.text);
                     if (fromId == toId) {
                       setModalState(
                         () => errorMessage = 'Please choose two different wallets.',
                       );
                       return;
                     }
-                    if (parsed <= 0) {
+                    if (parsedCentavos == null || parsedCentavos <= 0) {
                       setModalState(
                         () => errorMessage = 'Enter a valid amount greater than ₱0.',
                       );
@@ -177,7 +179,7 @@ Future<void> showTransferSheet(BuildContext context) {
                     final ok = finance.transferFunds(
                       fromId: fromId,
                       toId: toId,
-                      amount: parsed,
+                      amountCentavos: parsedCentavos,
                       note: noteController.text,
                     );
                     if (!ok) {

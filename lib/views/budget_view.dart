@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../controllers/app_scope.dart';
 import '../controllers/navigation_controller.dart';
+import '../core/money/money.dart';
 import '../models/budget_category_model.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
@@ -33,14 +34,16 @@ class _BudgetViewState extends State<BudgetView> {
   void _startEdit(BudgetCategoryModel cat) {
     setState(() {
       _editingCategory = cat.category;
-      _limitController.text = cat.limit.toStringAsFixed(0);
+      _limitController.text = Money.toMajorString(cat.limitCentavos);
     });
   }
 
   void _saveEdit(String category) {
-    final parsed = double.tryParse(_limitController.text);
-    if (parsed != null && parsed >= 500) {
-      AppScope.of(context).finance.updateBudgetLimit(category, parsed);
+    final parsedCentavos = Money.tryParseMajorString(_limitController.text);
+    if (parsedCentavos != null && parsedCentavos >= 50000) {
+      AppScope.of(context)
+          .finance
+          .updateBudgetLimit(category, parsedCentavos);
     }
     setState(() => _editingCategory = null);
   }
@@ -51,10 +54,15 @@ class _BudgetViewState extends State<BudgetView> {
       setState(() => _addError = 'Enter a category name.');
       return;
     }
-    final limit = double.tryParse(_newCatLimitController.text) ?? 3000;
+    final limitCentavos =
+        Money.tryParseMajorString(_newCatLimitController.text);
+    if (limitCentavos == null || limitCentavos < 50000) {
+      setState(() => _addError = 'Enter a valid budget of at least ₱500.');
+      return;
+    }
     final added = AppScope.of(context)
         .finance
-        .addExpenseCategory(trimmed, limit: limit);
+        .addExpenseCategory(trimmed, limitCentavos: limitCentavos);
     if (!added) {
       setState(() => _addError = 'That category already exists.');
       return;
@@ -73,7 +81,7 @@ class _BudgetViewState extends State<BudgetView> {
     final finance = scope.finance;
     final nav = scope.navigation;
 
-    final remaining = finance.remainingBudget;
+    final remaining = finance.remainingBudgetCentavos;
     final usagePct = finance.budgetUsagePercent;
     final spentMap = finance.categorySpentMap;
 
@@ -211,7 +219,7 @@ class _BudgetViewState extends State<BudgetView> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    'Spent: ${Formatters.php(finance.totalBudgetSpent)}',
+                    'Spent: ${Formatters.php(finance.totalBudgetSpentCentavos)}',
                     style: TextStyle(
                       fontSize: 12,
                       color: AppColors.onSurfaceVariant,
@@ -219,7 +227,7 @@ class _BudgetViewState extends State<BudgetView> {
                     ),
                   ),
                   Text(
-                    'Budget: ${Formatters.php(finance.totalBudgetLimit)}',
+                    'Budget: ${Formatters.php(finance.totalBudgetLimitCentavos)}',
                     style: TextStyle(
                       fontSize: 12,
                       color: AppColors.onSurfaceVariant,
@@ -369,9 +377,11 @@ class _BudgetViewState extends State<BudgetView> {
 
         // Category Cards
         ...finance.budgetCategories.map((bc) {
-          final spent = spentMap[bc.category] ?? bc.baselineSpent;
-          final pct = bc.limit > 0 ? ((spent / bc.limit) * 100).round() : 0;
-          final isOver = spent > bc.limit;
+          final spent = spentMap[bc.category] ?? bc.baselineSpentCentavos;
+          final pct = bc.limitCentavos > 0
+              ? ((spent / bc.limitCentavos) * 100).round()
+              : 0;
+          final isOver = spent > bc.limitCentavos;
           final isNear = !isOver && pct >= 85;
           final barColor = isOver
               ? AppColors.negative
@@ -472,7 +482,7 @@ class _BudgetViewState extends State<BudgetView> {
                               child: Row(
                                 children: [
                                   Text(
-                                    '${Formatters.php(spent, decimals: 0)} / ${Formatters.php(bc.limit, decimals: 0)}',
+                                    '${Formatters.php(spent, decimals: 0)} / ${Formatters.php(bc.limitCentavos, decimals: 0)}',
                                     style: TextStyle(
                                       fontSize: 12,
                                       fontWeight: FontWeight.w500,

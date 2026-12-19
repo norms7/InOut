@@ -1,6 +1,5 @@
+import 'dart:async';
 import 'dart:convert';
-
-import 'package:sqflite_sqlcipher/sqflite.dart';
 
 import '../config/app_constants.dart';
 import '../core/errors/app_exception.dart';
@@ -24,6 +23,8 @@ import '../models/sync_mutation_model.dart';
 import '../services/connectivity_service.dart';
 import 'backoff_policy.dart';
 import 'conflict_resolver.dart';
+import 'sync_batch_acknowledgement.dart';
+import 'sync_acknowledgement_applier.dart';
 
 class SyncResult {
   final int pushedCount;
@@ -61,9 +62,12 @@ class SyncEngine {
   final TransactionDao _transactionDao;
   final SyncQueueDao _syncQueueDao;
   final ConflictResolver _conflictResolver;
+  final SyncAcknowledgementApplier _acknowledgementApplier;
   final BackoffPolicy _backoffPolicy;
 
   bool _isSyncing = false;
+  bool _isChangingAccount = false;
+  Completer<void>? _syncCompleted;
 
   SyncEngine({
     required LocalDatabaseManager dbManager,
@@ -97,9 +101,26 @@ class SyncEngine {
         _transactionDao = transactionDao,
         _syncQueueDao = syncQueueDao,
         _conflictResolver = conflictResolver ?? ConflictResolver(),
+        _acknowledgementApplier = SyncAcknowledgementApplier(syncQueueDao),
         _backoffPolicy = backoffPolicy ?? BackoffPolicy();
 
   bool get isSyncing => _isSyncing;
+
+  Future<T> withAccountTransition<T>(
+    Future<T> Function() transition,
+  ) async {
+    if (_isChangingAccount) {
+      throw StateError('An account transition is already in progress.');
+    }
+
+    _isChangingAccount = true;
+    try {
+      await _syncCompleted?.future;
+      return await transition();
+    } finally {
+      _isChangingAccount = false;
+    }
+  }
 
   Future<int> getPendingCount() async {
     if (!_dbManager.isOpen) return 0;
@@ -116,25 +137,52 @@ class SyncEngine {
     bool biometricEnabled = true,
     bool pinEnabled = true,
   }) async {
-    if (!SupabaseClientProvider.isInitialized || !_dbManager.isOpen) {
-      return const SyncResult(skippedOffline: true);
+    if (_isChangingAccount) {
+      return const SyncResult(
+        errorMessage: 'Synchronization is paused while the account changes.',
+      );
     }
     if (_isSyncing) {
       final pending = await getPendingCount();
       return SyncResult(pendingRemaining: pending);
     }
 
-    final online = await _connectivity.hasInternetConnection();
-    if (!online) {
-      final pending = await getPendingCount();
-      return SyncResult(skippedOffline: true, pendingRemaining: pending);
-    }
-
     _isSyncing = true;
+    final syncCompleted = Completer<void>();
+    _syncCompleted = syncCompleted;
     var pushed = 0;
     var pulled = 0;
+    var hadConflicts = false;
+    var hadRejectedMutations = false;
 
     try {
+      if (!_dbManager.isOpen) {
+        return const SyncResult(skippedOffline: true);
+      }
+      if (_dbManager.activeUserId != userId) {
+        return const SyncResult(
+          errorMessage:
+              'The active local account does not match the requested sync account.',
+        );
+      }
+      if (!SupabaseClientProvider.isInitialized) {
+        return const SyncResult(skippedOffline: true);
+      }
+
+      final authenticatedUserId = _authRemoteApi.currentUser?.id;
+      if (authenticatedUserId != null && authenticatedUserId != userId) {
+        return const SyncResult(
+          errorMessage:
+              'The authenticated account does not match the requested sync account.',
+        );
+      }
+
+      final online = await _connectivity.hasInternetConnection();
+      if (!online) {
+        final pending = await getPendingCount();
+        return SyncResult(skippedOffline: true, pendingRemaining: pending);
+      }
+
       final session = _authRemoteApi.currentSession;
       if (session == null || session.isExpired) {
         try {
@@ -152,8 +200,16 @@ class SyncEngine {
           rethrow;
         }
       }
+      if (_authRemoteApi.currentUser?.id != userId) {
+        return SyncResult(
+          pendingRemaining: await getPendingCount(),
+          errorMessage:
+              'The authenticated account changed before synchronization.',
+        );
+      }
 
       final db = _dbManager.database;
+      await _syncQueueDao.recoverInFlight(db);
 
       // 1. Push Phase — Drain outbox in FIFO batches of 50
       while (true) {
@@ -168,7 +224,8 @@ class SyncEngine {
         final batchPayload = dueItems
             .map((m) => {
                   'client_mutation_id': m.id,
-                  'entity_type': SyncMutationModel.entityTypeToSql(m.entityType),
+                  'entity_type':
+                      SyncMutationModel.entityTypeToSql(m.entityType),
                   'entity_id': m.entityId,
                   'operation': SyncMutationModel.operationToSql(m.operation),
                   'base_version': m.baseVersion,
@@ -182,13 +239,25 @@ class SyncEngine {
         );
 
         try {
-          await _syncRemoteApi.syncBatch(batchPayload);
+          final response = await _syncRemoteApi.syncBatch(batchPayload);
+          final acknowledgements = SyncBatchAcknowledgement.parse(
+            dueItems.map((item) => item.id),
+            response,
+          );
+          final acknowledgementById = {
+            for (final acknowledgement in acknowledgements)
+              acknowledgement['client_mutation_id'] as String: acknowledgement,
+          };
           await db.transaction((txn) async {
-            for (final item in dueItems) {
-              await _syncQueueDao.deleteCompleted(txn, item.id);
-              await _markLocalEntitySynced(txn, item);
-              pushed++;
-            }
+            final result = await _acknowledgementApplier.apply(
+              txn,
+              mutations: dueItems,
+              acknowledgements: acknowledgementById,
+            );
+            pushed += result.pushedCount;
+            hadConflicts = result.hadConflicts || hadConflicts;
+            hadRejectedMutations =
+                result.hadRejectedMutations || hadRejectedMutations;
           });
         } catch (e) {
           final mapped = ErrorMapper.map(e);
@@ -312,6 +381,16 @@ class SyncEngine {
         }
 
         for (final budget in remoteBudgets) {
+          final local = await txn.query(
+            'budgets',
+            columns: ['sync_status'],
+            where: 'id = ?',
+            whereArgs: [budget.id],
+            limit: 1,
+          );
+          if (local.isNotEmpty && local.first['sync_status'] == 'pending') {
+            continue;
+          }
           await _budgetDao.upsertBudget(txn, budget);
           pulled++;
         }
@@ -343,6 +422,11 @@ class SyncEngine {
         pushedCount: pushed,
         pulledCount: pulled,
         pendingRemaining: remaining,
+        errorMessage: hadConflicts
+            ? 'A transaction changed on another device. The local and remote versions were preserved for resolution.'
+            : hadRejectedMutations
+                ? 'A transaction could not sync because the wallet balance changed. The local record remains saved.'
+                : null,
       );
     } catch (e) {
       final mapped = ErrorMapper.map(e);
@@ -357,32 +441,8 @@ class SyncEngine {
       );
     } finally {
       _isSyncing = false;
+      _syncCompleted = null;
+      syncCompleted.complete();
     }
-  }
-
-  Future<void> _markLocalEntitySynced(
-    DatabaseExecutor txn,
-    SyncMutationModel item,
-  ) async {
-    final table = switch (item.entityType) {
-      SyncEntityType.profile => 'profiles',
-      SyncEntityType.userSettings => 'user_settings',
-      SyncEntityType.wallet => 'wallets',
-      SyncEntityType.category => 'categories',
-      SyncEntityType.budget => 'budgets',
-      SyncEntityType.transaction => 'transactions',
-      SyncEntityType.transferPair => 'transactions',
-    };
-    final idCol = switch (item.entityType) {
-      SyncEntityType.userSettings => 'user_id',
-      SyncEntityType.transferPair => 'transfer_group_id',
-      _ => 'id',
-    };
-    await txn.update(
-      table,
-      {'sync_status': 'synced'},
-      where: '$idCol = ?',
-      whereArgs: [item.entityId],
-    );
   }
 }
