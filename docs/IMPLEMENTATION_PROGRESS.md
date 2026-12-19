@@ -69,11 +69,12 @@
 - **Risk:** Real PostgREST pagination and concurrent updates still need approved staging validation.
 
 ### RLS and ledger-write migration
-- **Status:** Prepared and executed on isolated local PostgreSQL 18; not applied remotely.
-- **Changes:** New forward-only migration reasserts authenticated-only RLS, explicit grants, no direct hard-delete access, and guards direct transaction writes and wallet-balance changes while preserving existing authenticated RPC paths.
-- **Files:** `supabase/migrations/20261219130000_protect_authenticated_ledger_writes.sql`, `docs/SUPABASE_INTEGRATION.md`.
-- **Local database checks:** Existing migrations plus the new migration executed successfully. Tests verified account row isolation, direct ledger-write rejection, one income mutation and duplicate replay, atomic transfer balances, and paired deletion.
-- **Risk:** The fixture uses a minimal Auth schema and does not reproduce Supabase Auth, PostgREST, or managed privileges. Do not equate this with a Supabase integration test.
+- **Status:** Implemented; all six migrations and the new regression suite pass on isolated PostgreSQL 17.12; not applied remotely.
+- **Changes:** Authenticated users cannot INSERT mutation receipts or access private RPC helpers. Wallet UPDATE grants now permit metadata only, not deletion markers, balances, ownership, or versions. The batch sync endpoint rejects wallet UPSERT tombstones so deletions must use the safe DELETE/RPC path. Trusted sync/transfer/pair-delete/wallet-delete RPC entry points use pinned-search-path `SECURITY DEFINER` execution; their existing `auth.uid()` ownership checks remain in the write path.
+- **Files:** `supabase/migrations/001_init_schema.sql`, `supabase/migrations/002_rls.sql`, `supabase/migrations/20261219130000_protect_authenticated_ledger_writes.sql`, `supabase/tests/fixtures/local_auth.sql`, `supabase/tests/ledger_security_regression.sql`, and the four requested integration/security documents.
+- **Local database checks:** Verified authenticated and anonymous receipt-forgery denial, private helper denial, RLS isolation, unauthorized cross-account and direct wallet deletion denial, rejected batch wallet-tombstone UPSERTs, allowed metadata changes, no receipt after rejected writes, transaction rollback after a partially processed failing batch, successful and duplicate transaction sync, transfer pair balances and paired deletion, active-transfer protection, valid wallet tombstoning, and last-wallet protection.
+- **Flutter verification:** Full suite passed (74 tests). `flutter analyze` reported 55 info-level diagnostics, zero warnings, and zero errors; the command exits nonzero because info diagnostics remain.
+- **Risk:** The local Auth fixture is intentionally minimal and does not reproduce Supabase Auth, PostgREST, managed grants, or remote settings. Remote migration and staging validation remain blocked on explicit authorization.
 
 ### Remaining entity conflict handling
 - **Status:** Not complete.

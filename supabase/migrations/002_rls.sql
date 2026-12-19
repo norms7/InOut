@@ -116,5 +116,3 @@ CREATE POLICY "processed_mutations_select_own" ON public.processed_mutations
   FOR SELECT USING (auth.uid() = user_id);
 
 DROP POLICY IF EXISTS "processed_mutations_insert_own" ON public.processed_mutations;
-CREATE POLICY "processed_mutations_insert_own" ON public.processed_mutations
-  FOR INSERT WITH CHECK (auth.uid() = user_id);

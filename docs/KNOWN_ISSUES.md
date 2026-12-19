@@ -2,7 +2,9 @@
 
 ## Blocking before staging
 
-- Existing migrations and the new access-control migration execute on an isolated PostgreSQL 18 fixture, but Supabase-managed Auth, PostgREST grants, and deployed project migration history have not been validated.
+- All six migrations and the ledger-security regression suite pass on isolated PostgreSQL 17.12. The local Auth fixture does not reproduce Supabase-managed Auth, PostgREST grants, or deployed project migration history, which remain unvalidated.
+- The two local migration defects (client-forgeable mutation receipts and direct wallet tombstoning) are addressed and regression-tested locally. The fix is not active in staging until the reviewed migration is applied with explicit authorization; do not treat the hosted project as protected yet.
+- Wallet deletion through an UPSERT payload is explicitly rejected by the new local batch-RPC guard; the dedicated DELETE path remains covered by the local PostgreSQL regression suite.
 - The dedicated staging project URL and publishable key are available and have been configured in a local APK only. No remote connection was made; database deployment still requires reviewing the project's migration history and explicit authorization. Production access is prohibited.
 - No real Supabase network test has simulated a request timeout after the server committed a mutation. Stable IDs and local outbox durability are tested, but remote acknowledgement recovery is not.
 - Multi-device simultaneous edits and RLS isolation have only been exercised on an isolated PostgreSQL fixture, not through Supabase Auth or the Data API.
@@ -19,5 +21,5 @@
 
 ## Quality
 
-- Re-run `flutter analyze` and record current info-level diagnostics after the reliability changes; do not treat info findings as errors or silently suppress them.
+- The latest `flutter analyze` run reported 55 info-level diagnostics, zero warnings, and zero errors. The command exits nonzero because info diagnostics remain; do not treat these as errors or silently suppress them.
 - No PostgreSQL integration test result is claimed.

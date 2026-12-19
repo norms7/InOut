@@ -22,12 +22,23 @@ FROM PUBLIC, anon, authenticated;
 GRANT SELECT, UPDATE ON TABLE public.profiles TO authenticated;
 GRANT SELECT, INSERT, UPDATE ON TABLE
   public.user_settings,
-  public.wallets,
   public.categories,
   public.budgets,
   public.transactions
 TO authenticated;
-GRANT SELECT, INSERT ON TABLE public.processed_mutations TO authenticated;
+GRANT SELECT, INSERT ON TABLE public.wallets TO authenticated;
+GRANT SELECT ON TABLE public.processed_mutations TO authenticated;
+
+REVOKE UPDATE ON TABLE public.wallets FROM PUBLIC, anon, authenticated;
+REVOKE UPDATE (
+  id, user_id, name, short_name, account_mask, type_label,
+  compact_type_label, theme, balance_centavos, total_received_centavos,
+  total_spent_centavos, sort_order, created_at, updated_at, deleted_at, version
+) ON TABLE public.wallets FROM PUBLIC, anon, authenticated;
+GRANT UPDATE (
+  name, short_name, account_mask, type_label, compact_type_label, theme,
+  sort_order
+) ON TABLE public.wallets TO authenticated;
 
 DROP POLICY IF EXISTS "profiles_select_own" ON public.profiles;
 CREATE POLICY "profiles_select_own" ON public.profiles
@@ -151,9 +162,6 @@ CREATE POLICY "processed_mutations_select_own" ON public.processed_mutations
   USING ((SELECT auth.uid()) = user_id);
 DROP POLICY IF EXISTS "processed_mutations_insert_own"
   ON public.processed_mutations;
-CREATE POLICY "processed_mutations_insert_own" ON public.processed_mutations
-  FOR INSERT TO authenticated
-  WITH CHECK ((SELECT auth.uid()) = user_id);
 
 CREATE OR REPLACE FUNCTION public.require_versioned_ledger_write()
 RETURNS TRIGGER
@@ -223,6 +231,19 @@ DECLARE
 BEGIN
   IF (SELECT auth.uid()) IS NULL THEN
     RAISE EXCEPTION 'UNAUTHORIZED';
+  END IF;
+  IF jsonb_typeof(p_mutations) = 'array'
+     AND EXISTS (
+       SELECT 1
+       FROM jsonb_array_elements(p_mutations) AS entries(mutation)
+       WHERE entries.mutation ->> 'entity_type' = 'wallet'
+         AND entries.mutation ->> 'operation' = 'UPSERT'
+         AND NULLIF(
+           entries.mutation -> 'payload' ->> 'deleted_at',
+           ''
+         ) IS NOT NULL
+     ) THEN
+    RAISE EXCEPTION 'WALLET_DELETE_REQUIRES_DELETE_OPERATION';
   END IF;
   PERFORM set_config('inout.ledger_write', 'on', TRUE);
   v_result := private.rpc_sync_batch_v2_ledger_guarded(p_mutations);
@@ -400,3 +421,30 @@ $$;
 REVOKE ALL ON FUNCTION public.rpc_soft_delete_wallet(UUID, UUID) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.rpc_soft_delete_wallet(UUID, UUID)
   TO authenticated;
+
+-- Only server-side RPC entry points may create mutation receipts. Their
+-- SECURITY DEFINER context supplies table privileges after client INSERT is
+-- revoked; row ownership remains bound to auth.uid() in the RPC call chain.
+REVOKE ALL ON SCHEMA private FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA private
+  FROM PUBLIC, anon, authenticated;
+REVOKE INSERT ON TABLE public.processed_mutations
+  FROM PUBLIC, anon, authenticated;
+
+ALTER FUNCTION public.rpc_sync_batch_v2(JSONB) SECURITY DEFINER;
+ALTER FUNCTION public.rpc_sync_batch_v2(JSONB) SET search_path = pg_catalog;
+ALTER FUNCTION public.rpc_transfer_funds(
+  UUID, UUID, UUID, UUID, UUID, UUID, BIGINT, DATE, VARCHAR, VARCHAR
+) SECURITY DEFINER;
+ALTER FUNCTION public.rpc_transfer_funds(
+  UUID, UUID, UUID, UUID, UUID, UUID, BIGINT, DATE, VARCHAR, VARCHAR
+) SET search_path = pg_catalog;
+ALTER FUNCTION public.rpc_delete_transfer_pair(
+  UUID, UUID, UUID, INTEGER, UUID, INTEGER
+) SECURITY DEFINER;
+ALTER FUNCTION public.rpc_delete_transfer_pair(
+  UUID, UUID, UUID, INTEGER, UUID, INTEGER
+) SET search_path = pg_catalog;
+ALTER FUNCTION public.rpc_soft_delete_wallet(UUID, UUID) SECURITY DEFINER;
+ALTER FUNCTION public.rpc_soft_delete_wallet(UUID, UUID)
+  SET search_path = pg_catalog;

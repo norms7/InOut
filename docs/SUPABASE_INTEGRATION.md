@@ -15,7 +15,7 @@ request was tested, and no remote migration was applied.
 | Remote writes | `rpc_sync_batch_v2` processes idempotent batches; transaction and paired-transfer writes use version checks and atomic RPCs | Exercise actual authenticated requests and retry-after-timeout in staging |
 | Remote reads | RLS-protected profile/settings and paginated category, wallet, budget, and transaction reads | Verify PostgREST exposure, grants, and row limits in staging |
 | Pull cursor | Empty sync RPC supplies a server watermark; pages use a stable ID cursor and fixed upper bound | Exercise pagination and concurrent writes against the staged Data API |
-| Database access | Forward-only migration makes policies role-specific and guards ledger mutations behind RPC paths | Reviewed and executed on isolated PostgreSQL 18; Supabase-managed roles/Auth/PostgREST are not reproduced fully |
+| Database access | Forward-only migration makes policies role-specific, limits wallet updates to metadata, and keeps ledger writes and mutation receipts behind trusted RPCs | Executed with regressions on isolated PostgreSQL 17.12; Supabase-managed Auth/PostgREST are not reproduced fully |
 | Multi-device conflicts | Transaction versions and paired-transfer snapshots are preserved for explicit local resolution | Other entity types do not yet have equivalent user-facing conflict resolution; test simultaneous edits in staging |
 
 ## Configuration
@@ -51,18 +51,37 @@ a successful local preview login.
 is forward-only. It:
 
 - Reasserts RLS and replaces policies with `TO authenticated` ownership checks.
-- Revokes `anon`/public table grants and removes direct hard-delete access.
+- Removes authenticated and anonymous INSERT access and the INSERT policy on
+  `processed_mutations`; authenticated users retain owner-scoped SELECT only.
+- Restricts direct wallet UPDATE to metadata columns, withholding access to
+  `deleted_at`, balances, ownership, and version fields. Wallet tombstoning
+  remains available through the ownership-checked wallet-deletion RPC, which
+  protects the final wallet and rejects active transfer legs.
+- Rejects wallet UPSERT sync mutations carrying a non-null `deleted_at`, so a
+  client cannot route around safe deletion by using the general batch endpoint.
+  Wallet deletion syncs must use the dedicated DELETE operation and RPC.
 - Blocks authenticated direct transaction writes and direct wallet-balance
-  changes; the existing authenticated RPC paths retain atomic ledger access.
-- Preserves `SECURITY INVOKER`, version checks, stable mutation IDs, and the
-  private schema exclusion from the Data API.
+  changes; the sync, transfer, paired-transfer-delete, and wallet-delete RPC
+  entry points use a pinned `pg_catalog` search path and trusted
+  `SECURITY DEFINER` execution to perform their atomic writes. Their call
+  chain continues to bind mutations to `auth.uid()`.
+- Revokes client access to the private schema and its helper functions.
 
-The migration has been executed with all existing migrations against an
-isolated local PostgreSQL 18 cluster. SQL checks exercised RLS account
-isolation, direct-write rejection, versioned income sync, duplicate mutation
-replay, and paired-transfer creation/deletion. This is not a Supabase
-integration test: the local cluster used a minimal Auth schema/role fixture and
-did not include Supabase Auth, PostgREST, or Realtime.
+All six migrations were applied to a fresh, isolated PostgreSQL 17.12 cluster.
+`supabase/tests/ledger_security_regression.sql` passed using the local-only
+fixture in `supabase/tests/fixtures/local_auth.sql`. It verifies authenticated
+and anonymous receipt-forgery rejection, RPC authorization and account
+isolation, private-schema denial, wallet protected-column denial and safe
+metadata updates, cross-account deletion rejection, rejected wallet UPSERT
+tombstones for last-wallet and active-transfer cases, rollback of partially
+processed batches, failed-write receipts, legitimate duplicate replay,
+transfer pair balances/deletion, active-transfer wallet deletion blocking,
+successful wallet tombstoning, and last-wallet protection.
+
+The fixture implements only the Auth roles, user table, and `auth.uid()` needed
+for these checks. This is local PostgreSQL evidence, not a Supabase integration
+test: it does not reproduce Supabase Auth, PostgREST, Realtime, managed grants,
+or project-specific configuration.
 
 Do not apply the migration remotely until the user verifies the project
 reference and explicitly authorizes staging changes.
