@@ -1,23 +1,17 @@
 # Test Report
 
-## Targeted tests run during implementation
+## Final verification — Supabase integration preparation
 
-- `flutter test test/data_sources/local/daos/sync_queue_dao_sqlite_test.dart`: passed (3 tests).
-- `flutter test test/repositories/transaction_repository_test.dart test/controllers/finance_controller_test.dart test/data_sources/local/daos/sync_queue_dao_sqlite_test.dart`: passed (14 tests before the final stable-ID collision assertion was added).
-
-## Final verification
-
-- Full `flutter test`: passed (61 tests), including atomic paired-transfer conflict resolution and UI coverage.
-- `flutter analyze`: 56 info-level diagnostics; zero warnings and zero errors. The command exits nonzero because the repository reports info diagnostics.
+- Full `flutter test`: passed (73 tests).
+- `flutter analyze`: 55 info-level diagnostics, zero warnings, and zero errors. The command exits nonzero because info-level diagnostics remain.
 - `git diff --check`: passed (exit code 0).
 - `flutter build apk --debug`: passed; output at `build/app/outputs/flutter-apk/app-debug.apk`.
-- PostgreSQL/Supabase integration tests: not run; migrations were not applied.
-- SQLCipher device restart/install tests: not run; no Android device or emulator is connected.
+- Checked-in migrations, including `20261219130000_protect_authenticated_ledger_writes.sql`, were executed against an isolated local PostgreSQL 18 instance. Local checks covered account row isolation, rejection of direct ledger writes, versioned income sync and duplicate replay, atomic transfer balances, and paired deletion.
+- Supabase Auth, Data API/RPC, network retry, SQLCipher device restart, and multi-device integration tests: not run.
+- No Supabase project was contacted and no remote migration was applied.
 
 ## Notes
 
-The SQLite restart tests use `sqflite_common_ffi` with a temporary local database file. They prove persistence and DAO/repository behavior on SQLite, not SQLCipher encryption or Supabase/PostgreSQL behavior.
+SQLite restart tests use `sqflite_common_ffi` with a temporary local database file. They prove persistence and DAO/repository behavior on SQLite, not SQLCipher encryption.
 
-Paired-transfer conflict tests use file-backed local SQLite and fixtures. They do not validate PostgreSQL migration execution, server-side locking/version behavior, RLS policies, or simultaneous device edits.
-
-The full test suite is local-only. It does not validate production SQLCipher key storage, PostgreSQL migration execution, RLS policies, server-side conflict handling, or real network timeout-after-acceptance behavior.
+The PostgreSQL fixture used a minimal Auth schema/role setup. It does not reproduce Supabase-managed Auth, PostgREST, Realtime, or project privileges and is not evidence that Supabase integration passed.

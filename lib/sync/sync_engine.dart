@@ -312,14 +312,17 @@ class SyncEngine {
 
       // 2. Pull Phase — Fetch incremental server deltas since watermark
       final sinceIso = await _syncQueueDao.getMetadata(db, _watermarkKey);
+      final syncCompletedAt = await _syncRemoteApi.fetchServerTimeUtc();
       final remoteProfile = await _profileRemoteApi.fetchProfile(userId);
       final remoteSettings = await _profileRemoteApi.fetchSettings(
         userId,
         biometricEnabled: biometricEnabled,
         pinEnabled: pinEnabled,
       );
-      final remoteCategories =
-          await _budgetRemoteApi.fetchCategoriesDelta(sinceIsoUtc: sinceIso);
+      final remoteCategories = await _budgetRemoteApi.fetchCategoriesDelta(
+        sinceIsoUtc: sinceIso,
+        throughIsoUtc: syncCompletedAt,
+      );
 
       final allLocalCategories =
           await _categoryDao.getActiveCategories(db, userId);
@@ -328,18 +331,20 @@ class SyncEngine {
         for (final c in remoteCategories) c.id: c.name,
       };
 
-      final remoteWallets =
-          await _walletRemoteApi.fetchDelta(sinceIsoUtc: sinceIso);
+      final remoteWallets = await _walletRemoteApi.fetchDelta(
+        sinceIsoUtc: sinceIso,
+        throughIsoUtc: syncCompletedAt,
+      );
       final remoteBudgets = await _budgetRemoteApi.fetchBudgetsDelta(
         sinceIsoUtc: sinceIso,
+        throughIsoUtc: syncCompletedAt,
         categoryNameById: catNameById,
       );
       final remoteTransactions = await _transactionRemoteApi.fetchDelta(
         sinceIsoUtc: sinceIso,
+        throughIsoUtc: syncCompletedAt,
         categoryNameById: catNameById,
       );
-
-      final syncCompletedAt = DateTime.now().toUtc().toIso8601String();
 
       await db.transaction((txn) async {
         if (remoteProfile != null) {
@@ -371,8 +376,9 @@ class SyncEngine {
         }
 
         for (final cat in remoteCategories) {
-          await _categoryDao.upsertCategory(txn, cat);
-          pulled++;
+          if (await _categoryDao.upsertFromCloudIfClean(txn, cat)) {
+            pulled++;
+          }
         }
 
         for (final wallet in remoteWallets) {

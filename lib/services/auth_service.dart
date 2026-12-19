@@ -131,9 +131,10 @@ class AuthService {
         password: password,
       );
       final user = res.user;
-      if (user == null) {
+      if (user == null || res.session == null) {
         throw const AuthException(
-          'Account registration did not return a user session.',
+          'Account registration did not return an active session. Confirm '
+          'your email if required, then sign in before using cloud sync.',
           code: 'signup_incomplete',
         );
       }
@@ -170,6 +171,12 @@ class AuthService {
         throw const AuthException(
           'Invalid email or password.',
           code: 'invalid_credentials',
+        );
+      }
+      if (res.session == null) {
+        throw const AuthException(
+          'Sign-in did not return an active cloud session. Please try again.',
+          code: 'signin_incomplete',
         );
       }
       await _secureStorage.setLastUserId(user.id);

@@ -2,10 +2,12 @@
 
 ## Blocking before staging
 
-- `supabase/migrations/004_sync_conflict_protection.sql` and `supabase/migrations/20261219120000_paired_transfer_integrity.sql` have not been executed against PostgreSQL. Migration syntax, RLS interaction, concurrency behavior, and RPC permissions need validation in an approved staging project.
+- Existing migrations and the new access-control migration execute on an isolated PostgreSQL 18 fixture, but Supabase-managed Auth, PostgREST grants, and deployed project migration history have not been validated.
 - No staging project reference has been supplied or approved. Production access is prohibited.
-- No real network test has simulated a request timeout after the server committed a mutation. SQLite queue durability and stable retry IDs are tested locally, but server acknowledgement recovery is not.
-- Multi-device simultaneous edit/conflict behavior and RLS account isolation have not been tested against PostgreSQL.
+- No real Supabase network test has simulated a request timeout after the server committed a mutation. Stable IDs and local outbox durability are tested, but remote acknowledgement recovery is not.
+- Multi-device simultaneous edits and RLS isolation have only been exercised on an isolated PostgreSQL fixture, not through Supabase Auth or the Data API.
+- Transaction and paired-transfer conflicts have versioned resolution. Wallet metadata, categories, budgets, profiles, and settings do not yet have equivalent conflict-resolution UX; do not claim all entity types have conflict-safe multi-device edits.
+- Staging credentials/configuration are not available. The app now rejects missing or privileged keys instead of silently authenticating a local preview account.
 
 ## Remaining local/device work
 

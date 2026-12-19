@@ -2,35 +2,53 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../models/budget_category_model.dart';
 import '../../models/category_model.dart';
+import 'remote_pagination.dart';
 import 'supabase_client_provider.dart';
 
 class BudgetRemoteApi {
   SupabaseClient get _client => SupabaseClientProvider.client;
 
-  Future<List<CategoryModel>> fetchCategoriesDelta({String? sinceIsoUtc}) async {
-    var query = _client.from('categories').select();
-    if (sinceIsoUtc != null && sinceIsoUtc.isNotEmpty) {
-      query = query.gt('updated_at', sinceIsoUtc);
-    }
-    final rows = await query.order('created_at', ascending: true);
+  Future<List<CategoryModel>> fetchCategoriesDelta({
+    String? sinceIsoUtc,
+    required String throughIsoUtc,
+  }) async {
+    final rows = await RemotePagination.fetchAllRows((afterId) async {
+      var query = _client.from('categories').select();
+      if (sinceIsoUtc != null && sinceIsoUtc.isNotEmpty) {
+        query = query.gt('updated_at', sinceIsoUtc);
+      }
+      query = query.lte('updated_at', throughIsoUtc);
+      if (afterId != null) query = query.gt('id', afterId);
+      return query
+          .order('id', ascending: true)
+          .range(0, RemotePagination.pageSize - 1);
+    });
     return rows.map(CategoryModel.fromJson).toList();
   }
 
   Future<List<BudgetCategoryModel>> fetchBudgetsDelta({
     String? sinceIsoUtc,
+    required String throughIsoUtc,
     Map<String, String> categoryNameById = const {},
   }) async {
-    var query = _client.from('budgets').select();
-    if (sinceIsoUtc != null && sinceIsoUtc.isNotEmpty) {
-      query = query.gt('updated_at', sinceIsoUtc);
-    }
-    final rows = await query.order('created_at', ascending: true);
+    final rows = await RemotePagination.fetchAllRows((afterId) async {
+      var query = _client.from('budgets').select();
+      if (sinceIsoUtc != null && sinceIsoUtc.isNotEmpty) {
+        query = query.gt('updated_at', sinceIsoUtc);
+      }
+      query = query.lte('updated_at', throughIsoUtc);
+      if (afterId != null) query = query.gt('id', afterId);
+      return query
+          .order('id', ascending: true)
+          .range(0, RemotePagination.pageSize - 1);
+    });
     return rows
         .map(
           (row) => BudgetCategoryModel.fromJson(
             row,
             categoryName:
-                categoryNameById[row['category_id'] as String? ?? ''] ?? 'Others',
+                categoryNameById[row['category_id'] as String? ?? ''] ??
+                    'Others',
           ),
         )
         .toList();
@@ -50,7 +68,8 @@ class BudgetRemoteApi {
   ) async {
     final row = await _client
         .from('budgets')
-        .upsert(budget.toRemotePayload(), onConflict: 'user_id,category_id,period_month')
+        .upsert(budget.toRemotePayload(),
+            onConflict: 'user_id,category_id,period_month')
         .select()
         .single();
     return BudgetCategoryModel.fromJson(row, categoryName: budget.category);

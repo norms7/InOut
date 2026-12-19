@@ -47,6 +47,24 @@ class CategoryDao {
     );
   }
 
+  Future<bool> upsertFromCloudIfClean(
+    DatabaseExecutor db,
+    CategoryModel remote,
+  ) async {
+    final existing = await db.query(
+      'categories',
+      columns: ['sync_status'],
+      where: 'id = ?',
+      whereArgs: [remote.id],
+      limit: 1,
+    );
+    if (existing.isNotEmpty && existing.first['sync_status'] == 'pending') {
+      return false;
+    }
+    await upsertCategory(db, remote);
+    return true;
+  }
+
   Future<void> softDeleteCategory(
     DatabaseExecutor db, {
     required String categoryId,

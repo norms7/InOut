@@ -14,13 +14,14 @@ class LoginView extends StatefulWidget {
 
 class _LoginViewState extends State<LoginView> {
   final _formKey = GlobalKey<FormState>();
-  final _nameController = TextEditingController(text: 'Marco Reyes');
-  final _emailController = TextEditingController(text: 'marco@inout.ph');
-  final _passwordController = TextEditingController(text: '••••••••••');
+  final _nameController = TextEditingController();
+  final _emailController = TextEditingController();
+  final _passwordController = TextEditingController();
 
   bool _isSignUp = false;
   bool _obscurePassword = true;
   bool _forgotSent = false;
+  String? _localErrorMessage;
 
   @override
   void dispose() {
@@ -35,12 +36,12 @@ class _LoginViewState extends State<LoginView> {
     final scope = AppScope.of(context);
     final auth = scope.auth;
 
-    if (auth == null || !auth.isCloudConfigured) {
-      scope.finance.login(
-        _emailController.text,
-        name: _isSignUp ? _nameController.text : null,
-      );
-      scope.navigation.navigate(AppRoute.dashboard);
+    setState(() => _localErrorMessage = null);
+    if (auth == null) {
+      setState(() {
+        _localErrorMessage =
+            'Cloud authentication is unavailable in this application build.';
+      });
       return;
     }
 
@@ -61,8 +62,12 @@ class _LoginViewState extends State<LoginView> {
   Future<void> _handleForgotPassword() async {
     final scope = AppScope.of(context);
     final auth = scope.auth;
-    if (auth == null || !auth.isCloudConfigured) {
-      setState(() => _forgotSent = true);
+    setState(() => _localErrorMessage = null);
+    if (auth == null) {
+      setState(() {
+        _localErrorMessage =
+            'Cloud authentication is unavailable in this application build.';
+      });
       return;
     }
     final sent = await auth.sendPasswordReset(_emailController.text);
@@ -78,7 +83,7 @@ class _LoginViewState extends State<LoginView> {
     final nav = scope.navigation;
     final auth = scope.auth;
     final isBusy = auth?.isBusy ?? false;
-    final errorMessage = auth?.errorMessage;
+    final errorMessage = auth?.errorMessage ?? _localErrorMessage;
 
     return Scaffold(
       backgroundColor: AppColors.surface,
@@ -169,6 +174,20 @@ class _LoginViewState extends State<LoginView> {
                             ],
                           ),
                         ),
+                        if (auth == null || !auth.isCloudConfigured) ...[
+                          const SizedBox(height: 12),
+                          Text(
+                            auth == null
+                                ? 'Cloud authentication is unavailable in this application build.'
+                                : 'Cloud authentication is not configured. Build with '
+                                    'SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY '
+                                    '(or SUPABASE_ANON_KEY).',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: AppColors.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 28),
                         AnimatedSize(
                           duration: const Duration(milliseconds: 240),
@@ -176,7 +195,8 @@ class _LoginViewState extends State<LoginView> {
                           alignment: Alignment.topCenter,
                           child: _isSignUp
                               ? Column(
-                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
                                   children: [
                                     const Text(
                                       'Full Name',
@@ -219,10 +239,9 @@ class _LoginViewState extends State<LoginView> {
                             hintText: 'you@example.com',
                             prefixIcon: Icon(Icons.mail_outline_rounded),
                           ),
-                          validator: (v) =>
-                              (v == null || !v.contains('@'))
-                                  ? 'Enter a valid email'
-                                  : null,
+                          validator: (v) => (v == null || !v.contains('@'))
+                              ? 'Enter a valid email'
+                              : null,
                         ),
                         const SizedBox(height: 16),
                         const Text(
@@ -264,8 +283,9 @@ class _LoginViewState extends State<LoginView> {
                                     Align(
                                       alignment: Alignment.centerRight,
                                       child: TextButton(
-                                        onPressed:
-                                            isBusy ? null : _handleForgotPassword,
+                                        onPressed: isBusy
+                                            ? null
+                                            : _handleForgotPassword,
                                         child: Text(
                                           'Forgot password?',
                                           style: TextStyle(
@@ -288,8 +308,8 @@ class _LoginViewState extends State<LoginView> {
                                                 vertical: 8,
                                               ),
                                               decoration: BoxDecoration(
-                                                color:
-                                                    AppColors.secondaryContainer,
+                                                color: AppColors
+                                                    .secondaryContainer,
                                                 borderRadius:
                                                     BorderRadius.circular(8),
                                               ),
@@ -308,7 +328,8 @@ class _LoginViewState extends State<LoginView> {
                                 )
                               : const SizedBox.shrink(),
                         ),
-                        if (errorMessage != null && errorMessage.isNotEmpty) ...[
+                        if (errorMessage != null &&
+                            errorMessage.isNotEmpty) ...[
                           const SizedBox(height: 12),
                           Container(
                             padding: const EdgeInsets.symmetric(
