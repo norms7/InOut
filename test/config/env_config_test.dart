@@ -5,6 +5,15 @@ import 'package:inout_finance/config/env_config.dart';
 
 void main() {
   group('Supabase client configuration validation', () {
+    test('validates configuration supplied through build-time defines', () {
+      if (EnvConfig.supabaseUrl.isEmpty && EnvConfig.supabaseApiKey.isEmpty) {
+        expect(EnvConfig.isConfigured, isFalse);
+        return;
+      }
+
+      expect(EnvConfig.isConfigured, isTrue);
+    });
+
     test('accepts a publishable key and a legacy anon JWT', () {
       expect(
         EnvConfig.isPublishableOrAnonKey('sb_publishable_test_key'),

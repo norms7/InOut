@@ -26,7 +26,8 @@ class SupabaseClientProvider {
   static SupabaseClient get client {
     if (!isInitialized) {
       throw StateError(
-        'Supabase is not configured. Provide SUPABASE_URL and SUPABASE_ANON_KEY via --dart-define.',
+        'Supabase is not configured. Provide SUPABASE_URL and '
+        'SUPABASE_PUBLISHABLE_KEY (or SUPABASE_ANON_KEY) via --dart-define.',
       );
     }
     return Supabase.instance.client;

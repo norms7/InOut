@@ -49,7 +49,7 @@
 
 ## Current blockers
 
-- No approved staging Supabase project reference is available; no remote connection or migration application was performed.
+- A dedicated staging project URL and publishable key are available and were used only for a local configured APK build. No remote connection or migration application was performed.
 - No Android device/emulator is connected.
 - Linked-transfer conflicts are preserved but cannot be resolved through the single-transaction interface.
 
@@ -59,7 +59,7 @@
 - **Status:** Implemented locally; targeted tests pass.
 - **Changes:** Supports the preferred `SUPABASE_PUBLISHABLE_KEY` and the legacy `SUPABASE_ANON_KEY`; validates HTTPS/local-development URLs and rejects secret/service-role keys. Missing configuration no longer creates a successful local preview login. Signup and sign-in require an active Supabase session.
 - **Files:** `lib/config/env_config.dart`, `lib/data_sources/remote/supabase_client_provider.dart`, `lib/controllers/auth_controller.dart`, `lib/services/auth_service.dart`, `lib/views/login_view.dart`.
-- **Risk:** No project URL or publishable key was provided; a configured application build and actual Supabase Auth flow remain unverified.
+- **Risk:** The staging values were used in a local build, but no actual Supabase Auth or database request was made. Staging authentication still needs a test account and remote validation.
 
 ### Server-bounded and paginated delta pulls
 - **Status:** Implemented locally; focused tests pass.

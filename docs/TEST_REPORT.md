@@ -1,11 +1,14 @@
 # Test Report
 
-## Final verification — Supabase integration preparation
+## Final verification — staging configuration preparation
 
-- Full `flutter test`: passed (73 tests).
+- Full `flutter test` without Supabase defines: passed (74 tests), including fail-closed login/configuration coverage.
+- `flutter test test/config/env_config_test.dart` with the supplied staging compile-time defines: passed (4 tests).
 - `flutter analyze`: 55 info-level diagnostics, zero warnings, and zero errors. The command exits nonzero because info-level diagnostics remain.
+- `dart analyze lib/data_sources/remote/supabase_client_provider.dart`: passed with no issues.
 - `git diff --check`: passed (exit code 0).
-- `flutter build apk --debug`: passed; output at `build/app/outputs/flutter-apk/app-debug.apk`.
+- `flutter build apk --debug` with `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` supplied using `--dart-define`: passed; output at `build/app/outputs/flutter-apk/app-debug.apk`.
+- The existing `.env` is ignored by `.gitignore` and is not tracked. Flutter does not load it automatically; no local config file or staging key was added to tracked files.
 - Checked-in migrations, including `20261219130000_protect_authenticated_ledger_writes.sql`, were executed against an isolated local PostgreSQL 18 instance. Local checks covered account row isolation, rejection of direct ledger writes, versioned income sync and duplicate replay, atomic transfer balances, and paired deletion.
 - Supabase Auth, Data API/RPC, network retry, SQLCipher device restart, and multi-device integration tests: not run.
 - No Supabase project was contacted and no remote migration was applied.

@@ -15,7 +15,7 @@
 | P0 | Explicit Supabase client-key validation and fail-closed auth configuration | Implemented; targeted Flutter tests pass |
 | P1 | Server-bounded, stable paginated delta pulls | Implemented locally; pagination/watermark tests pass |
 | P1 | Authenticated RLS/grant and ledger-write guard migration | Prepared; executed on isolated PostgreSQL 18, not on Supabase |
-| P1 | Actual Supabase Auth/Data API/RPC staging validation | Blocked pending approved staging project reference and explicit authorization |
+| P1 | Actual Supabase Auth/Data API/RPC staging validation | Staging URL/key configured for local build; remote checks await database-history review, deployment authorization, and test account |
 | P2 | Android install/runtime validation | Not Started; no Android device/emulator is connected |
 | P2 | Release APK and release-security evidence | Not Started; staging and device validation remain prerequisites |
 
