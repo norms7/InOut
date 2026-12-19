@@ -24,6 +24,7 @@ The PostgreSQL fixture used a minimal Auth schema/role setup. It does not reprod
 - `flutter test`: passed (74 tests).
 - `flutter analyze`: 55 info-level diagnostics, zero warnings, and zero errors;
   exited nonzero because informational diagnostics remain.
+- `git diff --cached --check`: passed for the nine reviewed files before commit.
 - Applied all six repository migrations to a fresh local PostgreSQL 17.12
   cluster using `supabase/tests/fixtures/local_auth.sql`.
 - Executed `supabase/tests/ledger_security_regression.sql`: passed.
