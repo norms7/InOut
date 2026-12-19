@@ -1,3 +1,5 @@
+import '../core/money/money.dart';
+
 class Formatters {
   Formatters._();
 
@@ -16,30 +18,13 @@ class Formatters {
     'Dec',
   ];
 
-  static String php(double amount, {int decimals = 2}) {
-    final absVal = amount.abs();
-    final fixed = absVal.toStringAsFixed(decimals);
-    final parts = fixed.split('.');
-    final intPart = parts[0];
-    final buffer = StringBuffer();
-
-    for (var i = 0; i < intPart.length; i++) {
-      final posFromEnd = intPart.length - i;
-      buffer.write(intPart[i]);
-      if (posFromEnd > 1 && posFromEnd % 3 == 1) {
-        buffer.write(',');
-      }
-    }
-
-    if (decimals > 0 && parts.length > 1) {
-      return '₱${buffer.toString()}.${parts[1]}';
-    }
-    return '₱${buffer.toString()}';
+  static String php(int amountCentavos, {int decimals = 2}) {
+    return Money.formatPhp(amountCentavos, decimals: decimals);
   }
 
-  static String signedPhp(double amount, {required bool isIncome}) {
+  static String signedPhp(int amountCentavos, {required bool isIncome}) {
     final prefix = isIncome ? '+' : '-';
-    return '$prefix${php(amount, decimals: 2)}';
+    return '$prefix${php(amountCentavos, decimals: 2)}';
   }
 
   static String shortDate(String isoDate) {

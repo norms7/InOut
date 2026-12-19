@@ -1,4 +1,3 @@
-import '../core/money/money.dart';
 import 'sync_mutation_model.dart';
 
 enum TransactionType { expense, income }
@@ -7,13 +6,12 @@ class TransactionModel {
   final String id;
   final String userId;
   final String title;
-  final double amount;
-  final int? _amountCentavos;
+  final int amountCentavos;
   final TransactionType type;
   final String category;
   final String categoryId;
   final String walletId;
-  final String date; // YYYY-MM-DD
+  final String date;
   final String timeLabel;
   final String occurredAt;
   final String? notes;
@@ -29,8 +27,7 @@ class TransactionModel {
     required this.id,
     this.userId = '',
     required this.title,
-    required this.amount,
-    int? amountCentavos,
+    required this.amountCentavos,
     required this.type,
     required this.category,
     this.categoryId = '',
@@ -46,15 +43,12 @@ class TransactionModel {
     this.deletedAt,
     this.syncStatus = LocalSyncStatus.synced,
     this.version = 1,
-  }) : _amountCentavos = amountCentavos;
-
-  int get amountCentavos => _amountCentavos ?? Money.fromDouble(amount);
+  });
 
   TransactionModel copyWith({
     String? id,
     String? userId,
     String? title,
-    double? amount,
     int? amountCentavos,
     TransactionType? type,
     String? category,
@@ -72,17 +66,11 @@ class TransactionModel {
     LocalSyncStatus? syncStatus,
     int? version,
   }) {
-    final nextCentavos = amountCentavos ??
-        (amount != null ? Money.fromDouble(amount) : _amountCentavos);
     return TransactionModel(
       id: id ?? this.id,
       userId: userId ?? this.userId,
       title: title ?? this.title,
-      amount: amount ??
-          (amountCentavos != null
-              ? Money.toMajorDouble(amountCentavos)
-              : this.amount),
-      amountCentavos: nextCentavos,
+      amountCentavos: amountCentavos ?? this.amountCentavos,
       type: type ?? this.type,
       category: category ?? this.category,
       categoryId: categoryId ?? this.categoryId,
@@ -139,13 +127,11 @@ class TransactionModel {
     Map<String, Object?> row, {
     String? resolvedCategoryName,
   }) {
-    final centavos = (row['amount_centavos'] as int?) ?? 0;
     return TransactionModel(
       id: row['id'] as String,
       userId: (row['user_id'] as String?) ?? '',
       title: row['title'] as String,
-      amount: Money.toMajorDouble(centavos),
-      amountCentavos: centavos,
+      amountCentavos: (row['amount_centavos'] as int?) ?? 0,
       type: TransactionType.values.byName((row['type'] as String?) ?? 'expense'),
       category: resolvedCategoryName ??
           (row['category_name'] as String?) ??
@@ -172,13 +158,11 @@ class TransactionModel {
     Map<String, dynamic> json, {
     String? resolvedCategoryName,
   }) {
-    final centavos = (json['amount_centavos'] as num?)?.toInt() ?? 0;
     return TransactionModel(
       id: json['id'] as String,
       userId: (json['user_id'] as String?) ?? '',
       title: json['title'] as String,
-      amount: Money.toMajorDouble(centavos),
-      amountCentavos: centavos,
+      amountCentavos: (json['amount_centavos'] as num?)?.toInt() ?? 0,
       type:
           TransactionType.values.byName((json['type'] as String?) ?? 'expense'),
       category: resolvedCategoryName ?? 'Others',

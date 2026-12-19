@@ -32,7 +32,8 @@ class LocalDatabaseManager {
     final dbDir = await getDatabasesPath();
     final safeUserId = userId.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
     final dbPath = p.join(dbDir, 'inout_$safeUserId.db');
-    final encryptionKey = await _cryptoKeyService.getOrCreateDatabaseKey(userId);
+    final encryptionKey =
+        await _cryptoKeyService.getOrCreateDatabaseKey(userId);
 
     final opened = await openDatabase(
       dbPath,
@@ -40,10 +41,11 @@ class LocalDatabaseManager {
       version: AppConstants.localDbSchemaVersion,
       onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys = ON;');
-        await db.execute('PRAGMA journal_mode = WAL;');
+        await db.rawQuery('PRAGMA journal_mode = WAL;');
       },
       onCreate: (db, version) async {
         await createSchemaV1(db);
+        await createSchemaV2(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         await db.transaction((txn) async {
@@ -235,5 +237,28 @@ class LocalDatabaseManager {
     if (oldVersion < 1) {
       await createSchemaV1(txn);
     }
+    if (oldVersion < 2) {
+      await createSchemaV2(txn);
+    }
+  }
+
+  static Future<void> createSchemaV2(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS sync_conflicts (
+        client_mutation_id TEXT PRIMARY KEY NOT NULL
+          REFERENCES sync_queue(id) ON DELETE CASCADE,
+        entity_type TEXT NOT NULL,
+        entity_id TEXT NOT NULL,
+        local_payload_json TEXT NOT NULL,
+        remote_payload_json TEXT NOT NULL,
+        remote_version INTEGER NOT NULL,
+        created_at TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','resolved'))
+      );
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_sync_conflicts_entity '
+      'ON sync_conflicts(entity_type, entity_id, status);',
+    );
   }
 }

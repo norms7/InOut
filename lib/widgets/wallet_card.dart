@@ -48,7 +48,9 @@ class WalletCard extends StatelessWidget {
     final isCash = wallet.theme == WalletTheme.cash;
     final fgColor = isCash ? AppLightColors.onSurface : Colors.white;
     final formattedBalance =
-        hideBalance ? '₱••,•••.••' : Formatters.php(wallet.balance);
+        hideBalance
+            ? '₱••,•••.••'
+            : Formatters.php(wallet.balanceCentavos);
 
     final decoration = BoxDecoration(
       gradient: LinearGradient(

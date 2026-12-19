@@ -23,7 +23,7 @@ class TransactionRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final isIncome = transaction.type == TransactionType.income;
     final amountText =
-        Formatters.signedPhp(transaction.amount, isIncome: isIncome);
+        Formatters.signedPhp(transaction.amountCentavos, isIncome: isIncome);
 
     return InkWell(
       onTap: onTap,

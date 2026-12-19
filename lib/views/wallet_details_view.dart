@@ -78,7 +78,7 @@ class WalletDetailsView extends StatelessWidget {
                 label: 'Total Received',
                 amount: finance.hideBalance
                     ? '₱••,•••.••'
-                    : Formatters.php(wallet.totalReceived),
+                    : Formatters.php(wallet.totalReceivedCentavos),
                 icon: Icons.arrow_upward_rounded,
                 color: AppColors.positive,
               ),
@@ -89,7 +89,7 @@ class WalletDetailsView extends StatelessWidget {
                 label: 'Total Spent',
                 amount: finance.hideBalance
                     ? '₱••,•••.••'
-                    : Formatters.php(wallet.totalSpent),
+                    : Formatters.php(wallet.totalSpentCentavos),
                 icon: Icons.arrow_downward_rounded,
                 color: AppColors.negative,
               ),
@@ -160,6 +160,11 @@ class WalletDetailsView extends StatelessWidget {
                             context: context,
                             transaction: tx,
                             walletName: wallet.shortName,
+                            onEdit: () =>
+                                AppScope.of(context).navigation.navigate(
+                                      AppRoute.addTransaction,
+                                      transactionToEdit: tx,
+                                    ),
                             onDelete: () => finance.deleteTransaction(tx.id),
                           ),
                           onDelete: () => finance.deleteTransaction(tx.id),

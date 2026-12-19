@@ -1,27 +1,25 @@
 class Money {
   Money._();
 
-  /// Parses a Philippine Peso major string (e.g. "1,482.50") into integer centavos
-  /// without floating-point arithmetic drift.
-  static int? tryParseMajorString(String raw) {
-    final cleaned = raw.replaceAll(',', '').replaceAll('₱', '').trim();
-    if (cleaned.isEmpty) return null;
+  static const int centavosPerPeso = 100;
+  static const int maxCentavos = 9223372036854775807;
 
-    final match = RegExp(r'^(-)?(\d+)(?:\.(\d+))?$').firstMatch(cleaned);
+  static int? tryParseMajorString(String raw) {
+    final cleaned = raw.replaceAll('₱', '').trim();
+    final match = RegExp(
+      r'^(-?)(?:(\d+)|(\d{1,3}(?:,\d{3})+))(?:\.(\d{1,2}))?$',
+    ).firstMatch(cleaned);
     if (match == null) return null;
 
-    final negative = match.group(1) != null;
-    final wholePart = int.tryParse(match.group(2)!);
-    if (wholePart == null) return null;
+    final wholeText = (match.group(2) ?? match.group(3)!).replaceAll(',', '');
+    final whole = BigInt.tryParse(wholeText);
+    if (whole == null) return null;
 
-    final fracRaw = match.group(3) ?? '';
-    final paddedFrac = (fracRaw.length >= 2)
-        ? fracRaw.substring(0, 2)
-        : fracRaw.padRight(2, '0');
-    final fracPart = int.tryParse(paddedFrac) ?? 0;
-
-    final total = wholePart * 100 + fracPart;
-    return negative ? -total : total;
+    final fraction = BigInt.parse((match.group(4) ?? '').padRight(2, '0'));
+    final total = whole * BigInt.from(centavosPerPeso) + fraction;
+    if (total > BigInt.from(maxCentavos)) return null;
+    final centavos = total.toInt();
+    return match.group(1) == '-' ? -centavos : centavos;
   }
 
   static int fromMajorString(String raw) {
@@ -32,31 +30,30 @@ class Money {
     return parsed;
   }
 
-  static int fromDouble(double majorAmount) => (majorAmount * 100).round();
-
-  static double toMajorDouble(int centavos) => centavos / 100.0;
+  static String toMajorString(int centavos) {
+    final negative = centavos < 0;
+    final absolute = centavos.abs();
+    final whole = absolute ~/ centavosPerPeso;
+    final fraction = absolute % centavosPerPeso;
+    return '${negative ? '-' : ''}$whole.${fraction.toString().padLeft(2, '0')}';
+  }
 
   static String formatPhp(int centavos, {int decimals = 2}) {
-    final isNeg = centavos < 0;
-    final absCentavos = centavos.abs();
-    final whole = absCentavos ~/ 100;
-    final rem = absCentavos % 100;
+    final negative = centavos < 0;
+    final absolute = centavos.abs();
+    final whole = absolute ~/ centavosPerPeso;
+    final fraction = absolute % centavosPerPeso;
+    final digits = whole.toString();
+    final grouped = StringBuffer();
 
-    final intStr = whole.toString();
-    final buffer = StringBuffer();
-    for (var i = 0; i < intStr.length; i++) {
-      final posFromEnd = intStr.length - i;
-      buffer.write(intStr[i]);
-      if (posFromEnd > 1 && posFromEnd % 3 == 1) {
-        buffer.write(',');
-      }
+    for (var index = 0; index < digits.length; index++) {
+      grouped.write(digits[index]);
+      final remaining = digits.length - index - 1;
+      if (remaining > 0 && remaining % 3 == 0) grouped.write(',');
     }
 
-    final sign = isNeg ? '-' : '';
-    if (decimals <= 0) {
-      return '$sign₱${buffer.toString()}';
-    }
-    final frac = rem.toString().padLeft(2, '0');
-    return '$sign₱${buffer.toString()}.$frac';
+    final sign = negative ? '-' : '';
+    if (decimals <= 0) return '$sign₱$grouped';
+    return '$sign₱$grouped.${fraction.toString().padLeft(2, '0')}';
   }
 }

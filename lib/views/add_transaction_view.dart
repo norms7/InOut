@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../controllers/app_scope.dart';
 import '../controllers/navigation_controller.dart';
+import '../core/errors/app_exception.dart';
+import '../core/money/money.dart';
 import '../models/transaction_model.dart';
 import '../theme/app_theme.dart';
 import '../widgets/category_icon.dart';
@@ -25,13 +27,29 @@ class _AddTransactionViewState extends State<AddTransactionView> {
   String _selectedDate = '2026-12-03';
   bool _initialized = false;
   bool _showNewCatInput = false;
+  bool _isSaving = false;
   String? _savedWalletName;
+  TransactionModel? _editingTransaction;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_initialized) return;
     final scope = AppScope.of(context);
+    _editingTransaction = scope.navigation.transactionToEdit;
+    final editing = _editingTransaction;
+    if (editing != null) {
+      _txType = editing.type;
+      _selectedWalletId = editing.walletId;
+      _selectedCategory = editing.category;
+      _selectedDate = editing.date;
+      _amountController = TextEditingController(
+          text: Money.toMajorString(editing.amountCentavos));
+      _descriptionController = TextEditingController(text: editing.title);
+      _notesController.text = editing.notes ?? '';
+      _initialized = true;
+      return;
+    }
     _txType = scope.navigation.addTxInitialType;
     _selectedWalletId = scope.navigation.addTxInitialWalletId;
     if (_txType == TransactionType.income) {
@@ -45,7 +63,8 @@ class _AddTransactionViewState extends State<AddTransactionView> {
           ? scope.finance.budgetCategories.first.category
           : 'Food';
       _amountController = TextEditingController(text: '245.00');
-      _descriptionController = TextEditingController(text: 'Jollibee Bonifacio');
+      _descriptionController =
+          TextEditingController(text: 'Jollibee Bonifacio');
     }
     _initialized = true;
   }
@@ -94,22 +113,61 @@ class _AddTransactionViewState extends State<AddTransactionView> {
     });
   }
 
-  void _handleSave() {
+  Future<void> _handleSave() async {
     final finance = AppScope.of(context).finance;
-    final amount = double.tryParse(_amountController.text) ?? 0;
+    final amountCentavos = Money.tryParseMajorString(_amountController.text);
     final title = _descriptionController.text.trim();
-    if (amount <= 0 || title.isEmpty) return;
+    if (amountCentavos == null || amountCentavos <= 0 || title.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Enter a valid amount and description.')),
+      );
+      return;
+    }
 
-    finance.addTransaction(
-      title: title,
-      amount: amount,
-      type: _txType,
-      category: _selectedCategory,
-      walletId: _selectedWalletId,
-      date: _selectedDate,
-      notes: _notesController.text,
-    );
+    setState(() => _isSaving = true);
+    try {
+      final editing = _editingTransaction;
+      if (editing == null) {
+        finance.addTransaction(
+          title: title,
+          amountCentavos: amountCentavos,
+          type: _txType,
+          category: _selectedCategory,
+          walletId: _selectedWalletId,
+          date: _selectedDate,
+          notes: _notesController.text,
+        );
+      } else {
+        await finance.updateTransaction(
+          transactionId: editing.id,
+          title: title,
+          amountCentavos: amountCentavos,
+          type: _txType,
+          category: _selectedCategory,
+          walletId: _selectedWalletId,
+          date: _selectedDate,
+          notes: _notesController.text,
+        );
+      }
+    } on ValidationException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.message)),
+        );
+      }
+      return;
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Transaction was not saved: $error')),
+        );
+      }
+      return;
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
 
+    if (!mounted) return;
     final wallet = finance.wallets.firstWhere(
       (w) => w.id == _selectedWalletId,
       orElse: () => finance.wallets.first,
@@ -124,10 +182,14 @@ class _AddTransactionViewState extends State<AddTransactionView> {
     final scope = AppScope.of(context);
     final finance = scope.finance;
     final nav = scope.navigation;
+    final editing = _editingTransaction != null;
 
     final categories = _txType == TransactionType.expense
         ? finance.budgetCategories.map((b) => b.category).toList()
-        : const ['Income', 'Transfer', 'Others'];
+        : <String>['Income', 'Transfer', 'Others'];
+    if (!categories.contains(_selectedCategory)) {
+      categories.add(_selectedCategory);
+    }
 
     return Scaffold(
       backgroundColor: AppColors.surface,
@@ -139,7 +201,9 @@ class _AddTransactionViewState extends State<AddTransactionView> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 IconButton(
-                  onPressed: () => nav.navigate(AppRoute.dashboard),
+                  onPressed: () => nav.navigate(
+                    editing ? AppRoute.transactions : AppRoute.dashboard,
+                  ),
                   icon: const Icon(Icons.chevron_left_rounded),
                   style: IconButton.styleFrom(
                     backgroundColor: AppColors.surfaceContainerLow,
@@ -147,7 +211,7 @@ class _AddTransactionViewState extends State<AddTransactionView> {
                   ),
                 ),
                 Text(
-                  'Add Transaction',
+                  editing ? 'Edit Transaction' : 'Add Transaction',
                   style: TextStyle(
                     fontSize: 17,
                     fontWeight: FontWeight.w600,
@@ -288,9 +352,8 @@ class _AddTransactionViewState extends State<AddTransactionView> {
                     selectedColor: AppColors.primaryContainer,
                     backgroundColor: AppColors.surface,
                     side: BorderSide(
-                      color: active
-                          ? AppColors.primary
-                          : AppColors.outlineVariant,
+                      color:
+                          active ? AppColors.primary : AppColors.outlineVariant,
                     ),
                     labelStyle: TextStyle(
                       fontSize: 12,
@@ -396,7 +459,8 @@ class _AddTransactionViewState extends State<AddTransactionView> {
             TextField(
               controller: _notesController,
               maxLines: 2,
-              decoration: const InputDecoration(hintText: 'Add a short note...'),
+              decoration:
+                  const InputDecoration(hintText: 'Add a short note...'),
             ),
 
             AnimatedSize(
@@ -419,7 +483,7 @@ class _AddTransactionViewState extends State<AddTransactionView> {
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
                             Text(
-                              'Transaction saved to $_savedWalletName.',
+                              'Transaction ${editing ? 'updated' : 'saved'} to $_savedWalletName.',
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w500,
@@ -427,7 +491,11 @@ class _AddTransactionViewState extends State<AddTransactionView> {
                               ),
                             ),
                             TextButton(
-                              onPressed: () => nav.navigate(AppRoute.dashboard),
+                              onPressed: () => nav.navigate(
+                                editing
+                                    ? AppRoute.transactions
+                                    : AppRoute.dashboard,
+                              ),
                               child: Text(
                                 'Done',
                                 style: TextStyle(
@@ -446,7 +514,7 @@ class _AddTransactionViewState extends State<AddTransactionView> {
 
             const SizedBox(height: 18),
             FilledButton(
-              onPressed: _handleSave,
+              onPressed: _isSaving ? null : _handleSave,
               style: FilledButton.styleFrom(
                 backgroundColor: AppColors.primary,
                 foregroundColor: AppColors.onPrimary,
@@ -455,9 +523,12 @@ class _AddTransactionViewState extends State<AddTransactionView> {
                   borderRadius: BorderRadius.circular(12),
                 ),
               ),
-              child: const Text(
-                'Save Transaction',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+              child: Text(
+                editing ? 'Save Changes' : 'Save Transaction',
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
           ],
@@ -502,8 +573,9 @@ class _TypeTab extends StatelessWidget {
                 Icon(
                   icon,
                   size: 16,
-                  color:
-                      selected ? AppColors.onPrimary : AppColors.onSurfaceVariant,
+                  color: selected
+                      ? AppColors.onPrimary
+                      : AppColors.onSurfaceVariant,
                 ),
                 const SizedBox(width: 6),
                 AnimatedDefaultTextStyle(

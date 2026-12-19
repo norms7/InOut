@@ -24,12 +24,16 @@ class AuthRepository {
         _syncEngine = syncEngine;
 
   Future<AuthSessionSnapshot?> restoreOfflineOrOnlineSession() async {
-    final snapshot = await _authService.checkExistingSession();
+    final snapshot = await _syncEngine.withAccountTransition(() async {
+      final candidate = await _authService.checkExistingSession();
+      if (candidate == null || candidate.requiresReauth) return candidate;
+      await _dbManager.openForUser(candidate.userId);
+      return candidate;
+    });
     if (snapshot == null || snapshot.requiresReauth) {
       return snapshot;
     }
 
-    await _dbManager.openForUser(snapshot.userId);
     if (!snapshot.isOfflineSession) {
       await _syncEngine.syncNow(userId: snapshot.userId);
     }
@@ -41,12 +45,16 @@ class AuthRepository {
     required String email,
     required String password,
   }) async {
-    final snapshot = await _authService.registerOnline(
-      fullName: fullName,
-      email: email,
-      password: password,
-    );
-    final db = await _dbManager.openForUser(snapshot.userId);
+    final snapshot = await _syncEngine.withAccountTransition(() async {
+      final authenticated = await _authService.registerOnline(
+        fullName: fullName,
+        email: email,
+        password: password,
+      );
+      await _dbManager.openForUser(authenticated.userId);
+      return authenticated;
+    });
+    final db = _dbManager.database;
     await _syncEngine.syncNow(userId: snapshot.userId);
     await _seedBootstrapService.ensureMinimumLocalDefaults(
       db,
@@ -63,11 +71,15 @@ class AuthRepository {
     required String email,
     required String password,
   }) async {
-    final snapshot = await _authService.signInOnline(
-      email: email,
-      password: password,
-    );
-    final db = await _dbManager.openForUser(snapshot.userId);
+    final snapshot = await _syncEngine.withAccountTransition(() async {
+      final authenticated = await _authService.signInOnline(
+        email: email,
+        password: password,
+      );
+      await _dbManager.openForUser(authenticated.userId);
+      return authenticated;
+    });
+    final db = _dbManager.database;
     await _syncEngine.syncNow(userId: snapshot.userId);
     await _seedBootstrapService.ensureMinimumLocalDefaults(
       db,
@@ -87,9 +99,15 @@ class AuthRepository {
     if (flushPendingIfOnline && activeUserId != null && _dbManager.isOpen) {
       await _syncEngine.syncNow(userId: activeUserId);
     }
-    final pending = await _syncEngine.getPendingCount();
-    await _authService.signOut();
-    await _dbManager.close();
+    late int pending;
+    await _syncEngine.withAccountTransition(() async {
+      pending = await _syncEngine.getPendingCount();
+      try {
+        await _authService.signOut();
+      } finally {
+        await _dbManager.close();
+      }
+    });
     if (pending == 0) {
       // Clear last user pointer when no unsynced outbox items remain
       await _secureStorage.delete(SecureStorageService.lastUserIdKey);

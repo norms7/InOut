@@ -82,6 +82,31 @@ class TransactionDao {
     );
   }
 
+  Future<List<TransactionModel>> getByTransferGroupId(
+    DatabaseExecutor db, {
+    required String userId,
+    required String transferGroupId,
+  }) async {
+    final rows = await db.rawQuery(
+      '''
+      SELECT t.*, c.name AS category_name
+      FROM transactions t
+      INNER JOIN categories c ON c.id = t.category_id
+      WHERE t.user_id = ? AND t.transfer_group_id = ?
+      ORDER BY t.id
+      ''',
+      [userId, transferGroupId],
+    );
+    return rows
+        .map(
+          (row) => TransactionModel.fromSql(
+            row,
+            resolvedCategoryName: row['category_name'] as String?,
+          ),
+        )
+        .toList();
+  }
+
   Future<void> upsertTransaction(
     DatabaseExecutor db,
     TransactionModel tx,
@@ -91,6 +116,21 @@ class TransactionDao {
       tx.toSql(),
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
+  }
+
+  Future<String?> getCategoryName(
+    DatabaseExecutor db, {
+    required String categoryId,
+    required String userId,
+  }) async {
+    final rows = await db.query(
+      'categories',
+      columns: ['name'],
+      where: 'id = ? AND user_id = ?',
+      whereArgs: [categoryId, userId],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : rows.first['name'] as String?;
   }
 
   Future<void> softDeleteTransaction(

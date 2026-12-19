@@ -28,33 +28,40 @@ class _StatisticsViewState extends State<StatisticsView> {
     final finance = scope.finance;
     final nav = scope.navigation;
 
-    final addedIncome = finance.userAddedIncome;
-    final addedExpense = finance.userAddedExpense;
+    final addedIncome = finance.userAddedIncomeCentavos;
+    final addedExpense = finance.userAddedExpenseCentavos;
 
-    final weeklyIncome = SeedData.baselineWeeklyIncome + addedIncome;
-    final weeklyExpenses = SeedData.baselineWeeklyExpenses + addedExpense;
-    final monthlyIncome = SeedData.baselineMonthlyIncome + addedIncome;
-    final monthlyExpenses = finance.totalBudgetSpent;
-    final annualIncome = SeedData.baselineAnnualIncome + addedIncome;
-    final annualExpenses = SeedData.baselineAnnualExpenses + addedExpense;
+    final weeklyIncome =
+        SeedData.baselineWeeklyIncomeCentavos + addedIncome;
+    final weeklyExpenses =
+        SeedData.baselineWeeklyExpensesCentavos + addedExpense;
+    final monthlyIncome =
+        SeedData.baselineMonthlyIncomeCentavos + addedIncome;
+    final monthlyExpenses = finance.totalBudgetSpentCentavos;
+    final annualIncome =
+        SeedData.baselineAnnualIncomeCentavos + addedIncome;
+    final annualExpenses =
+        SeedData.baselineAnnualExpensesCentavos + addedExpense;
     final netAnnualSavings = annualIncome - annualExpenses;
 
     final spentMap = finance.categorySpentMap;
     final totalSpentForPct =
-        finance.totalBudgetSpent > 0 ? finance.totalBudgetSpent : 1.0;
+        finance.totalBudgetSpentCentavos > 0
+            ? finance.totalBudgetSpentCentavos
+            : 1;
 
-    final seedWalletActivity = <String, double>{
-      'bdo': 2480,
-      'gcash': 1535,
-      'maya': 310,
-      'cash': 28,
+    final seedWalletActivity = <String, int>{
+      'bdo': 0,
+      'gcash': 0,
+      'maya': 0,
+      'cash': 0,
     };
     for (final tx in finance.transactions) {
       if (!tx.isSeed &&
           tx.type == TransactionType.expense &&
           tx.category != 'Transfer') {
         seedWalletActivity[tx.walletId] =
-            (seedWalletActivity[tx.walletId] ?? 0) + tx.amount;
+            (seedWalletActivity[tx.walletId] ?? 0) + tx.amountCentavos;
       }
     }
 
@@ -70,7 +77,7 @@ class _StatisticsViewState extends State<StatisticsView> {
             amount: seedWalletActivity[id] ?? 0,
           );
         })
-        .whereType<({String id, String name, double amount})>()
+        .whereType<({String id, String name, int amount})>()
         .toList();
 
     final activeWeeklyBar = SeedData.weeklyBars[_selectedWeeklyIdx];
@@ -204,7 +211,7 @@ class _StatisticsViewState extends State<StatisticsView> {
           _BarChartCard(
             title: 'Expense Trends',
             selectedSummary:
-                '${activeWeeklyBar.fullLabel}: ${Formatters.php(activeWeeklyBar.amount, decimals: 0)}',
+                '${activeWeeklyBar.fullLabel}: ${Formatters.php(activeWeeklyBar.amountCentavos, decimals: 0)}',
             bars: SeedData.weeklyBars,
             selectedIndex: _selectedWeeklyIdx,
             onSelectBar: (idx) => setState(() => _selectedWeeklyIdx = idx),
@@ -302,7 +309,7 @@ class _StatisticsViewState extends State<StatisticsView> {
                       ),
                     ),
                     Text(
-                      '${finance.budgetUsagePercent}% of ${Formatters.php(finance.totalBudgetLimit, decimals: 0)}',
+                      '${finance.budgetUsagePercent}% of ${Formatters.php(finance.totalBudgetLimitCentavos, decimals: 0)}',
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w500,
@@ -404,7 +411,7 @@ class _StatisticsViewState extends State<StatisticsView> {
           _BarChartCard(
             title: 'Monthly Spending (2026)',
             selectedSummary:
-                '${activeAnnualBar.fullLabel}: ${Formatters.php(activeAnnualBar.amount, decimals: 0)}',
+                '${activeAnnualBar.fullLabel}: ${Formatters.php(activeAnnualBar.amountCentavos, decimals: 0)}',
             bars: SeedData.annualBars,
             selectedIndex: _selectedAnnualIdx,
             onSelectBar: (idx) => setState(() => _selectedAnnualIdx = idx),

@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -57,40 +56,15 @@ class SecureStorageService {
   static const String pinSaltKey = 'inout_pin_salt';
 
   final SecureKeyValueStore _primary;
-  final InMemorySecureKeyValueStore _fallback = InMemorySecureKeyValueStore();
 
   SecureStorageService({SecureKeyValueStore? store})
       : _primary = store ?? const FlutterSecureKeyValueStore();
 
-  Future<String?> read(String key) async {
-    try {
-      return await _primary.read(key);
-    } on MissingPluginException {
-      return _fallback.read(key);
-    } on PlatformException {
-      return _fallback.read(key);
-    }
-  }
+  Future<String?> read(String key) => _primary.read(key);
 
-  Future<void> write(String key, String value) async {
-    try {
-      await _primary.write(key, value);
-    } on MissingPluginException {
-      await _fallback.write(key, value);
-    } on PlatformException {
-      await _fallback.write(key, value);
-    }
-  }
+  Future<void> write(String key, String value) => _primary.write(key, value);
 
-  Future<void> delete(String key) async {
-    try {
-      await _primary.delete(key);
-    } on MissingPluginException {
-      await _fallback.delete(key);
-    } on PlatformException {
-      await _fallback.delete(key);
-    }
-  }
+  Future<void> delete(String key) => _primary.delete(key);
 
   Future<String?> getLastUserId() => read(lastUserIdKey);
 

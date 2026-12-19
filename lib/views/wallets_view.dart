@@ -95,7 +95,7 @@ class WalletsView extends StatelessWidget {
                       child: Text(
                         finance.hideBalance
                             ? '₱••,•••.••'
-                            : Formatters.php(finance.totalBalance),
+                            : Formatters.php(finance.totalBalanceCentavos),
                         style: TextStyle(
                           fontSize: 24,
                           fontWeight: FontWeight.w700,

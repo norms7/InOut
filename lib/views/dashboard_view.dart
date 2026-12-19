@@ -28,7 +28,7 @@ class _DashboardViewState extends State<DashboardView> {
     final nav = scope.navigation;
 
     final recentTransactions = finance.transactions.take(4).toList();
-    final remaining = finance.remainingBudget;
+    final remaining = finance.remainingBudgetCentavos;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
@@ -131,7 +131,7 @@ class _DashboardViewState extends State<DashboardView> {
                       children: [
                         Expanded(
                           child: Text(
-                            "You've used ${finance.budgetUsagePercent}% of your ${Formatters.php(finance.totalBudgetLimit, decimals: 0)} monthly budget.",
+                            "You've used ${finance.budgetUsagePercent}% of your ${Formatters.php(finance.totalBudgetLimitCentavos, decimals: 0)} monthly budget.",
                             style: TextStyle(
                               fontSize: 12,
                               color: AppColors.onSecondaryContainer,
@@ -221,7 +221,7 @@ class _DashboardViewState extends State<DashboardView> {
                     child: Text(
                       finance.hideBalance
                           ? '₱••,•••.••'
-                          : Formatters.php(finance.totalBalance),
+                          : Formatters.php(finance.totalBalanceCentavos),
                       style: TextStyle(
                         fontSize: 30,
                         fontWeight: FontWeight.w700,
@@ -243,7 +243,6 @@ class _DashboardViewState extends State<DashboardView> {
                     ),
                   ),
                   child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
                         '${finance.wallets.length} active wallets',
@@ -252,33 +251,44 @@ class _DashboardViewState extends State<DashboardView> {
                           color: AppColors.secondary,
                         ),
                       ),
-                      InkWell(
-                        onTap: () => nav.navigate(AppRoute.budget),
-                        borderRadius: BorderRadius.circular(8),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 4,
-                            vertical: 2,
-                          ),
-                          child: Row(
-                            children: [
-                              Text(
-                                remaining >= 0
-                                    ? 'Monthly Budget: ${Formatters.php(remaining, decimals: 0)} left'
-                                    : 'Monthly Budget: ${Formatters.php(remaining.abs(), decimals: 0)} over',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.onPrimary,
-                                ),
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: InkWell(
+                            onTap: () => nav.navigate(AppRoute.budget),
+                            borderRadius: BorderRadius.circular(8),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 2,
                               ),
-                              const SizedBox(width: 2),
-                              Icon(
-                                Icons.chevron_right_rounded,
-                                size: 16,
-                                color: AppColors.onPrimary,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      remaining >= 0
+                                          ? 'Monthly Budget: ${Formatters.php(remaining, decimals: 0)} left'
+                                          : 'Monthly Budget: ${Formatters.php(remaining.abs(), decimals: 0)} over',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      textAlign: TextAlign.right,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.onPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 2),
+                                  Icon(
+                                    Icons.chevron_right_rounded,
+                                    size: 16,
+                                    color: AppColors.onPrimary,
+                                  ),
+                                ],
                               ),
-                            ],
+                            ),
                           ),
                         ),
                       ),
@@ -437,6 +447,10 @@ class _DashboardViewState extends State<DashboardView> {
                       context: context,
                       transaction: tx,
                       walletName: wallet?.shortName ?? tx.walletId,
+                      onEdit: () => nav.navigate(
+                        AppRoute.addTransaction,
+                        transactionToEdit: tx,
+                      ),
                       onDelete: () => finance.deleteTransaction(tx.id),
                     ),
                     onDelete: () => finance.deleteTransaction(tx.id),
@@ -486,7 +500,8 @@ class _QuickActionTile extends StatelessWidget {
               Container(
                 width: 36,
                 height: 36,
-                decoration: BoxDecoration(color: iconBg, shape: BoxShape.circle),
+                decoration:
+                    BoxDecoration(color: iconBg, shape: BoxShape.circle),
                 child: Icon(icon, size: 18, color: iconFg),
               ),
               const SizedBox(height: 6),

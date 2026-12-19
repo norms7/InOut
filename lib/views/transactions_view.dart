@@ -51,10 +51,10 @@ class _TransactionsViewState extends State<TransactionsView> {
       'Transfer',
     }.toList();
 
-    final selectedCategory = (_filterCategory == 'all' ||
-            categoryOptions.contains(_filterCategory))
-        ? _filterCategory
-        : 'all';
+    final selectedCategory =
+        (_filterCategory == 'all' || categoryOptions.contains(_filterCategory))
+            ? _filterCategory
+            : 'all';
 
     final query = _search.trim().toLowerCase();
     final filtered = finance.transactions.where((tx) {
@@ -188,113 +188,119 @@ class _TransactionsViewState extends State<TransactionsView> {
           duration: const Duration(milliseconds: 160),
           switchInCurve: Curves.easeOutCubic,
           child: sortedDates.isEmpty
-                ? Container(
-                    key: const ValueKey('tx_empty'),
-                    padding: const EdgeInsets.all(28),
-                    decoration: BoxDecoration(
-                      color: AppColors.surfaceContainerLow,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: AppColors.outlineVariant),
-                    ),
-                    child: Column(
-                      children: [
-                        Text(
-                          'No matching transactions',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.onSurface,
-                          ),
+              ? Container(
+                  key: const ValueKey('tx_empty'),
+                  padding: const EdgeInsets.all(28),
+                  decoration: BoxDecoration(
+                    color: AppColors.surfaceContainerLow,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: AppColors.outlineVariant),
+                  ),
+                  child: Column(
+                    children: [
+                      Text(
+                        'No matching transactions',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.onSurface,
                         ),
-                        const SizedBox(height: 6),
-                        Text(
-                          'Try adjusting your search or filter selections.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: AppColors.onSurfaceVariant,
-                          ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Try adjusting your search or filter selections.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: AppColors.onSurfaceVariant,
                         ),
-                        const SizedBox(height: 14),
-                        FilledButton(
-                          onPressed: _resetFilters,
-                          style: FilledButton.styleFrom(
-                            backgroundColor: AppColors.primary,
-                            foregroundColor: AppColors.onPrimary,
-                          ),
-                          child: const Text('Reset Filters'),
+                      ),
+                      const SizedBox(height: 14),
+                      FilledButton(
+                        onPressed: _resetFilters,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.primary,
+                          foregroundColor: AppColors.onPrimary,
                         ),
-                      ],
-                    ),
-                  )
-                : Column(
-                    key: ValueKey('tx_groups_${sortedDates.length}_${filtered.length}'),
-                    children: sortedDates.map((dateKey) {
-                      final items = groupedMap[dateKey]!;
-                      return Padding(
-                        key: ValueKey('group_$dateKey'),
-                        padding: const EdgeInsets.only(bottom: 16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              Formatters.groupHeading(dateKey),
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
-                                color: AppColors.onSurfaceVariant,
+                        child: const Text('Reset Filters'),
+                      ),
+                    ],
+                  ),
+                )
+              : Column(
+                  key: ValueKey(
+                      'tx_groups_${sortedDates.length}_${filtered.length}'),
+                  children: sortedDates.map((dateKey) {
+                    final items = groupedMap[dateKey]!;
+                    return Padding(
+                      key: ValueKey('group_$dateKey'),
+                      padding: const EdgeInsets.only(bottom: 16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            Formatters.groupHeading(dateKey),
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                              color: AppColors.onSurfaceVariant,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Material(
+                            color: AppColors.surface,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(16),
+                              side: BorderSide(
+                                color: AppColors.outlineVariant,
                               ),
                             ),
-                            const SizedBox(height: 8),
-                            Material(
-                              color: AppColors.surface,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(16),
-                                side: BorderSide(
-                                  color: AppColors.outlineVariant,
-                                ),
-                              ),
-                              clipBehavior: Clip.antiAlias,
-                              child: Column(
-                                children: List.generate(items.length, (idx) {
-                                  final tx = items[idx];
-                                  final wallet = finance.wallets
-                                      .cast<WalletModel?>()
-                                      .firstWhere(
-                                        (w) => w?.id == tx.walletId,
-                                        orElse: () => null,
-                                      );
-                                  final walletLabel =
-                                      wallet?.shortName ?? tx.walletId;
-                                  return Column(
-                                    key: ValueKey(tx.id),
-                                    children: [
-                                      TransactionRow(
+                            clipBehavior: Clip.antiAlias,
+                            child: Column(
+                              children: List.generate(items.length, (idx) {
+                                final tx = items[idx];
+                                final wallet = finance.wallets
+                                    .cast<WalletModel?>()
+                                    .firstWhere(
+                                      (w) => w?.id == tx.walletId,
+                                      orElse: () => null,
+                                    );
+                                final walletLabel =
+                                    wallet?.shortName ?? tx.walletId;
+                                return Column(
+                                  key: ValueKey(tx.id),
+                                  children: [
+                                    TransactionRow(
+                                      transaction: tx,
+                                      subtitle: '$walletLabel • ${tx.category}',
+                                      onTap: () => showTransactionDetailSheet(
+                                        context: context,
                                         transaction: tx,
-                                        subtitle:
-                                            '$walletLabel • ${tx.category}',
-                                        onTap: () => showTransactionDetailSheet(
-                                          context: context,
-                                          transaction: tx,
-                                          walletName: walletLabel,
-                                          onDelete: () =>
-                                              finance.deleteTransaction(tx.id),
-                                        ),
+                                        walletName: walletLabel,
+                                        onEdit: () => AppScope.of(context)
+                                            .navigation
+                                            .navigate(
+                                              AppRoute.addTransaction,
+                                              transactionToEdit: tx,
+                                            ),
                                         onDelete: () =>
                                             finance.deleteTransaction(tx.id),
                                       ),
-                                      if (idx < items.length - 1)
-                                        const Divider(height: 1),
-                                    ],
-                                  );
-                                }),
-                              ),
+                                      onDelete: () =>
+                                          finance.deleteTransaction(tx.id),
+                                    ),
+                                    if (idx < items.length - 1)
+                                      const Divider(height: 1),
+                                  ],
+                                );
+                              }),
                             ),
-                          ],
-                        ),
-                      );
-                    }).toList(),
-                  ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }).toList(),
+                ),
         ),
       ],
     );

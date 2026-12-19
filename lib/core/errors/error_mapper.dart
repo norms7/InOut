@@ -1,5 +1,5 @@
 import 'package:supabase_flutter/supabase_flutter.dart' as sb;
-
+import 'package:flutter/foundation.dart';
 import 'app_exception.dart';
 
 class ErrorMapper {
@@ -83,6 +83,7 @@ class ErrorMapper {
       );
     }
 
+    debugPrint('ErrorMapper unmapped error: ${error.runtimeType}: $error');
     return const StorageException('Something went wrong. Please try again.');
   }
 }

@@ -19,7 +19,8 @@ void main() {
 
     expect(find.text('Total Balance'), findsOneWidget);
     expect(find.text('My Wallets'), findsOneWidget);
-    expect(find.text('Cash'), findsOneWidget);
+    expect(find.text('0 active wallets'), findsOneWidget);
+    expect(tester.takeException(), isNull);
 
     await tester.tap(find.text('Budget'));
     await tester.pumpAndSettle();
